@@ -20,7 +20,9 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # Pin: ubuntu-latest moved to 26.04 (glibc 2.43, Docker 29); Replay.Tests then
+    # SIGSEGV'd (exit 139, "Zero tests ran") after Testcontainers was ready.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -33,8 +35,7 @@ jobs:
 
       - run: dotnet build TransitPulse.slnx -c Release --no-restore
 
-      # Replay.Tests runs in the separate `replay` job: same-runner isolation after
-      # Integration.Tests was not enough to stop the SIGSEGV (exit 139) flake.
+      # Replay.Tests runs in the separate `replay` job (fresh Docker + retries).
       - name: Test (except Replay)
         run: |
           set -euo pipefail
@@ -43,10 +44,10 @@ jobs:
 
       - run: dotnet format TransitPulse.slnx --verify-no-changes --no-restore
 
-  # Fresh runner + retries: Replay.Tests still SIGSEGV'd (exit 139, "Zero tests ran")
-  # after Testcontainers was ready when run in the same job as Integration.Tests.
+  # Own job: avoids sharing a Docker daemon with Integration.Tests; retries cover
+  # residual native crashes if a runner image regresses again.
   replay:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -83,7 +84,7 @@ jobs:
 
   # The collector ships as a Native AOT binary; build and test do not run trim analysis or the native code.
   aot:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
