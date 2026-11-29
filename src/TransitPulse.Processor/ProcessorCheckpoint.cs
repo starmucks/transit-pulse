@@ -101,9 +101,14 @@ internal static class ProcessorCheckpoint
             foreach (var savedVehicle in saved.Vehicles)
             {
                 var vehicle = ValidateVehicle(savedVehicle.FeedId, savedVehicle.VehicleId);
+                // Vehicle may have been dropped when its trip was absent from the current schedule.
+                if (!partition.Vehicles.Any(item => item.Key == $"{vehicle.FeedId}/{vehicle.VehicleId}"))
+                {
+                    continue;
+                }
+
                 if (!vehicles.Add((vehicle.FeedId, vehicle.VehicleId))
-                    || !ownedVehicles.Add((vehicle.FeedId, vehicle.VehicleId))
-                    || !partition.Vehicles.Any(item => item.Key == $"{vehicle.FeedId}/{vehicle.VehicleId}"))
+                    || !ownedVehicles.Add((vehicle.FeedId, vehicle.VehicleId)))
                 {
                     throw new ArgumentException("The Processor checkpoint contains invalid vehicle ownership.", nameof(snapshot));
                 }
@@ -112,7 +117,8 @@ internal static class ProcessorCheckpoint
             ownership.Add(saved.Partition, vehicles);
         }
 
-        RequireDetectorOwnership(snapshot.Bunching, ownedVehicles);
+        // Use the restored buffer: soft-skipped trips are already gone; the raw snapshot may still list them.
+        RequireDetectorOwnership(bunching.Capture(), ownedVehicles);
         return new RestoredProcessorState(partitions, bunching, ownership);
     }
 

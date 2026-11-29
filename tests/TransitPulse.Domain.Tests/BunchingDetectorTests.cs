@@ -174,15 +174,17 @@ public sealed class BunchingDetectorTests
     }
 
     [Fact]
-    public void Active_snapshot_cannot_restore_without_every_trip()
+    public void Active_snapshot_drops_lines_whose_pattern_trip_left_the_window()
     {
         var fixture = new Fixture();
         var detector = new BunchingDetector(TimeZoneInfo.Utc);
         fixture.AdvancePair(detector, [], 0, actualRatio: 0.10);
-        var incomplete = new TripSchedule([_day], [fixture.Follower]);
+        // Day is loaded but none of the line's trips remain.
+        var incomplete = new TripSchedule([_day], []);
 
-        Assert.Throws<InvalidOperationException>(() =>
-            BunchingDetector.Restore(detector.Capture(), incomplete, TimeZoneInfo.Utc));
+        var restored = BunchingDetector.Restore(detector.Capture(), incomplete, TimeZoneInfo.Utc);
+
+        Assert.Empty(restored.Capture().Lines);
     }
 
     private sealed class Fixture

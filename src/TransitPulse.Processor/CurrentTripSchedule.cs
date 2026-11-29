@@ -99,7 +99,8 @@ internal sealed class CurrentTripSchedule
 
         var local = TimeZoneInfo.ConvertTime(position.ObservedAt, slot.TimeZone);
         var preferred = DateOnly.FromDateTime(local.DateTime);
-        return schedule.FindByGtfsTripId(position.TripId!, preferred, out trip);
+        var localSeconds = (local.Hour * 3600) + (local.Minute * 60) + local.Second;
+        return schedule.FindByGtfsTripId(position.TripId!, preferred, localSeconds, out trip);
     }
 
     /// <summary>The current schedule of a feed, or <see langword="null"/> before the first successful load.</summary>

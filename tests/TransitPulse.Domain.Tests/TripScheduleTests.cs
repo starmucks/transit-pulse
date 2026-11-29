@@ -94,7 +94,8 @@ public sealed class TripScheduleTests
         var second = Trip("SKY:ServiceJourney:1", "line", 0, 8, 0, _nextDay);
         var schedule = Schedule(first, second);
 
-        var result = schedule.FindByGtfsTripId("SKY:ServiceJourney:1", _nextDay, out var trip);
+        // Mid-morning on the next day: today's 08:00 is closer than yesterday's.
+        var result = schedule.FindByGtfsTripId("SKY:ServiceJourney:1", _nextDay, 10 * 3600, out var trip);
 
         Assert.Equal(TripResolution.Found, result);
         Assert.Same(second, trip);
@@ -106,10 +107,24 @@ public sealed class TripScheduleTests
         var run = Trip("SKY:ServiceJourney:1", "line", 0, 8, 0, _day);
         var schedule = Schedule(run);
 
-        var result = schedule.FindByGtfsTripId("SKY:ServiceJourney:1", _nextDay, out var trip);
+        var result = schedule.FindByGtfsTripId("SKY:ServiceJourney:1", _nextDay, 10 * 3600, out var trip);
 
         Assert.Equal(TripResolution.Found, result);
         Assert.Same(run, trip);
+    }
+
+    [Fact]
+    public void Gtfs_trip_id_after_midnight_keeps_yesterdays_late_start()
+    {
+        var yesterday = Trip("SKY:ServiceJourney:1", "line", 0, 23, 0, _day);
+        var today = Trip("SKY:ServiceJourney:1", "line", 0, 23, 0, _nextDay);
+        var schedule = Schedule(yesterday, today);
+
+        // 00:30 on the next calendar day: still closer to yesterday's 23:00 than to today's.
+        var result = schedule.FindByGtfsTripId("SKY:ServiceJourney:1", _nextDay, 30 * 60, out var trip);
+
+        Assert.Equal(TripResolution.Found, result);
+        Assert.Same(yesterday, trip);
     }
 
     [Fact]
@@ -117,7 +132,7 @@ public sealed class TripScheduleTests
     {
         var schedule = Schedule(Trip("SKY:ServiceJourney:1", "line", 0, 8, 0));
 
-        var result = schedule.FindByGtfsTripId("SKY:ServiceJourney:missing", _day, out var trip);
+        var result = schedule.FindByGtfsTripId("SKY:ServiceJourney:missing", _day, 12 * 3600, out var trip);
 
         Assert.Equal(TripResolution.NoDeparture, result);
         Assert.Null(trip);

@@ -17,6 +17,7 @@ public sealed class TripScheduleRefresherTests(PostgresFixture postgres) : IClas
     private const string CalendarHeader = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n";
     private const string Wednesday = $"{CalendarHeader}{Service},0,0,1,0,0,0,0,20261104,20261104\n";
     private const string TramOnWednesday = "1009/0/20261104/14:28:00";
+    private const string TramGtfsTripId = "1009_20261030_Ke_1_1428";
 
     private readonly string _directory = Directory.CreateTempSubdirectory("gtfs-refresh-").FullName;
     private readonly CurrentTripSchedule _schedule = new("hsl", TimeZoneInfo.Utc);
@@ -228,11 +229,13 @@ public sealed class TripScheduleRefresherTests(PostgresFixture postgres) : IClas
             schedule.Resolve(
                 new VehiclePosition("hsl", "40/415", TramOnWednesday, "1009", 60.2, 24.9, null, null, null, null, _clock.GetUtcNow()),
                 out _));
+        // MBTA-style: real GTFS trip_id (not an HSL descriptor) through FindByGtfsTripId.
         Assert.Equal(
             TripResolution.Found,
             schedule.Resolve(
-                new VehiclePosition("mbta", "y1", TramOnWednesday, "1009", 60.2, 24.9, null, null, null, null, _clock.GetUtcNow()),
-                out _));
+                new VehiclePosition("mbta", "y1", TramGtfsTripId, "1009", 60.2, 24.9, null, null, null, null, _clock.GetUtcNow()),
+                out var mbtaTrip));
+        Assert.Equal(TramGtfsTripId, mbtaTrip!.TripId);
         Assert.Equal(2, _log.Collector.GetSnapshot().Count(record => record.Message.StartsWith("Schedule of ", StringComparison.Ordinal)));
     }
 

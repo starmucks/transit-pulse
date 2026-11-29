@@ -152,14 +152,17 @@ internal sealed class BunchingEventTimeBuffer
             }
 
             var schedule = scheduleFor(saved.Position.FeedId);
-            var trip = schedule is not null && schedule.TryFindByIdentity(saved.TripId, saved.ServiceDate, out var found)
-                ? found!
-                : throw new InvalidOperationException($"Trip {saved.TripId} on {saved.ServiceDate} is absent from the current schedule.");
+            // Missing feed schedule or rolled-off trip: drop the pending observation so one city cannot fail assign.
+            if (schedule is null || !schedule.TryFindByIdentity(saved.TripId, saved.ServiceDate, out var found) || found is null)
+            {
+                continue;
+            }
+
             var pending = new PendingObservation(
                 saved.Partition,
                 saved.Generation,
                 saved.Position,
-                trip,
+                found,
                 saved.AlongMetres);
             buffer._pending.Enqueue(pending, (saved.At, saved.Sequence));
         }

@@ -59,13 +59,22 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
         };
         foreach (var vehicle in snapshot.Vehicles)
         {
-            if (string.IsNullOrWhiteSpace(vehicle.Key)
-                || FeedIdOf(vehicle.Key) is not { } feedId
-                || !state._vehicles.TryAdd(
-                    vehicle.Key,
-                    VehicleState.Restore(vehicle.State, schedule.ReadCurrent(feedId))))
+            if (string.IsNullOrWhiteSpace(vehicle.Key) || FeedIdOf(vehicle.Key) is not { } feedId)
             {
                 throw new ArgumentException("The partition snapshot contains an invalid or duplicate vehicle key.", nameof(snapshot));
+            }
+
+            // Trip rolled off the loaded window, or this feed's schedule is not ready yet: drop the vehicle instead of
+            // failing the whole Processor assign (other feeds keep running).
+            if (VehicleState.TryRestore(vehicle.State, schedule.ReadCurrent(feedId)) is not { } restored
+                || !state._vehicles.TryAdd(vehicle.Key, restored))
+            {
+                if (state._vehicles.ContainsKey(vehicle.Key))
+                {
+                    throw new ArgumentException("The partition snapshot contains an invalid or duplicate vehicle key.", nameof(snapshot));
+                }
+
+                continue;
             }
         }
 
@@ -241,14 +250,29 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
             DetectorPositionAt,
             DetectorDelaySec);
 
-        public static VehicleState Restore(VehicleStateSnapshot snapshot, TripSchedule? schedule)
+        public static VehicleState Restore(VehicleStateSnapshot snapshot, TripSchedule? schedule) =>
+            TryRestore(snapshot, schedule)
+            ?? throw new InvalidOperationException(
+                snapshot.Stops.HasPattern
+                    ? $"Trip {snapshot.Stops.TripId} on {snapshot.Stops.ServiceDate} is absent from the current schedule."
+                    : $"Trip {snapshot.DelayTripId} on {snapshot.DelayServiceDate} is absent from the current schedule.");
+
+        /// <summary>
+        /// Restores vehicle state when every referenced trip is still in <paramref name="schedule"/>; otherwise
+        /// <see langword="null"/> so a multi-feed host can drop one city without stopping the others.
+        /// </summary>
+        public static VehicleState? TryRestore(VehicleStateSnapshot snapshot, TripSchedule? schedule)
         {
             StopPattern? pattern = null;
             if (snapshot.Stops.HasPattern)
             {
-                var stopTrip = Rebind(schedule, snapshot.Stops.TripId!, snapshot.Stops.ServiceDate);
-                pattern = stopTrip.Stops
-                    ?? throw new InvalidOperationException($"Trip {stopTrip.TripId} on {stopTrip.ServiceDate} has no stop pattern.");
+                if (!TryRebind(schedule, snapshot.Stops.TripId!, snapshot.Stops.ServiceDate, out var stopTrip)
+                    || stopTrip.Stops is null)
+                {
+                    return null;
+                }
+
+                pattern = stopTrip.Stops;
             }
 
             StopTimetable? timetable = null;
@@ -273,7 +297,12 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
                     throw new ArgumentException("The vehicle delay snapshot is inconsistent.", nameof(snapshot));
                 }
 
-                timetable = Rebind(schedule, snapshot.DelayTripId, snapshot.DelayServiceDate).Timetable;
+                if (!TryRebind(schedule, snapshot.DelayTripId, snapshot.DelayServiceDate, out var delayTrip))
+                {
+                    return null;
+                }
+
+                timetable = delayTrip.Timetable;
             }
 
             return new VehicleState
@@ -311,10 +340,21 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
             DetectorDelaySec = position.DelaySec;
         }
 
-        private static ScheduledTrip Rebind(TripSchedule? schedule, string tripId, DateOnly serviceDate) =>
-            schedule is not null && schedule.TryFindByIdentity(tripId, serviceDate, out var trip)
-                ? trip!
-                : throw new InvalidOperationException($"Trip {tripId} on {serviceDate} is absent from the current schedule.");
+        private static bool TryRebind(
+            TripSchedule? schedule,
+            string tripId,
+            DateOnly serviceDate,
+            out ScheduledTrip trip)
+        {
+            if (schedule is not null && schedule.TryFindByIdentity(tripId, serviceDate, out var found) && found is not null)
+            {
+                trip = found;
+                return true;
+            }
+
+            trip = null!;
+            return false;
+        }
     }
 }
 

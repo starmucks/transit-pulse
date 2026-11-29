@@ -147,7 +147,12 @@ public sealed class BunchingDetector
             }
 
             var schedule = scheduleFor(savedLine.FeedId);
-            var patternTrip = Rebind(schedule, savedLine.PatternTripId, savedLine.PatternServiceDate);
+            // Feed schedule not loaded or pattern trip rolled off: drop the line so another feed can still restore.
+            if (!TryRebind(schedule, savedLine.PatternTripId, savedLine.PatternServiceDate, out var patternTrip))
+            {
+                continue;
+            }
+
             var pattern = RequireLine(patternTrip, savedLine, pattern: null, requireTimetable: false).Stops!;
             var lineKey = new LineKey(savedLine.FeedId, savedLine.RouteId, savedLine.DirectionId, pattern);
             var line = new LineState();
@@ -167,8 +172,12 @@ public sealed class BunchingDetector
                     throw InvalidSnapshot();
                 }
 
-                var trip = RequireLine(
-                    Rebind(schedule, saved.TripId, saved.ServiceDate), savedLine, pattern, requireTimetable: true);
+                if (!TryRebind(schedule, saved.TripId, saved.ServiceDate, out var rebound))
+                {
+                    continue;
+                }
+
+                var trip = RequireLine(rebound, savedLine, pattern, requireTimetable: true);
                 var vehicleKey = new VehicleKey(saved.Position.FeedId, saved.Position.VehicleId);
                 var observation = new Observation(saved.Position, trip, trip.Timetable!, saved.AlongMetres);
                 if (!line.Vehicles.TryAdd(vehicleKey, observation)
@@ -181,10 +190,14 @@ public sealed class BunchingDetector
             foreach (var saved in savedLine.Episodes)
             {
                 ValidateEpisode(saved, savedLine, snapshot.LatestAt);
-                RequireLine(
-                    Rebind(schedule, saved.FollowerTripId, saved.FollowerServiceDate), savedLine, pattern, requireTimetable: false);
-                RequireLine(
-                    Rebind(schedule, saved.LeaderTripId, saved.LeaderServiceDate), savedLine, pattern, requireTimetable: false);
+                if (!TryRebind(schedule, saved.FollowerTripId, saved.FollowerServiceDate, out var follower)
+                    || !TryRebind(schedule, saved.LeaderTripId, saved.LeaderServiceDate, out var leader))
+                {
+                    continue;
+                }
+
+                RequireLine(follower, savedLine, pattern, requireTimetable: false);
+                RequireLine(leader, savedLine, pattern, requireTimetable: false);
                 var pair = new PairKey(
                     new VehicleKey(saved.FollowerFeedId, saved.FollowerVehicleId),
                     new VehicleKey(saved.LeaderFeedId, saved.LeaderVehicleId),
@@ -200,6 +213,11 @@ public sealed class BunchingDetector
                 {
                     throw InvalidSnapshot();
                 }
+            }
+
+            if (line.Vehicles.Count == 0 && line.Episodes.Count == 0)
+            {
+                detector._lines.Remove(lineKey);
             }
         }
 
@@ -504,9 +522,25 @@ public sealed class BunchingDetector
     }
 
     private static ScheduledTrip Rebind(TripSchedule? schedule, string tripId, DateOnly serviceDate) =>
-        schedule is not null && schedule.TryFindByIdentity(tripId, serviceDate, out var trip)
-            ? trip!
+        TryRebind(schedule, tripId, serviceDate, out var trip)
+            ? trip
             : throw new InvalidOperationException($"Trip {tripId} on {serviceDate} is absent from the current schedule.");
+
+    private static bool TryRebind(
+        TripSchedule? schedule,
+        string tripId,
+        DateOnly serviceDate,
+        out ScheduledTrip trip)
+    {
+        if (schedule is not null && schedule.TryFindByIdentity(tripId, serviceDate, out var found) && found is not null)
+        {
+            trip = found;
+            return true;
+        }
+
+        trip = null!;
+        return false;
+    }
 
     private static ScheduledTrip RequireLine(
         ScheduledTrip trip,
