@@ -18,7 +18,7 @@
 - Фаза A: добить оплаченный период и свернуть always-on сбор (без замены VPS) — ADR-0016.
 - `StopEventSink` пока не пишет `delay_sec` → CAGG on-time/avg часто нули/`null`.
 - C3 p95 &lt; 2 s **достигнута** локально (1.22 s, 2026-11-27); держать consumer groups на tip при cold start Aspire.
-- CI: `Replay.Tests` иногда SIGSEGV (exit 139) — flake, rerun; изолирован в workflow.
+- CI: `Replay.Tests` SIGSEGV (exit 139) sticky на VM — pin `ubuntu-24.04`, matrix из 3 свежих runner’ов + `replay-gate`.
 - Aspire AppHost: Kafka advertise/bootstrap — `127.0.0.1:19092` (Windows `localhost`→`::1`); demo compose ещё с `localhost`.
 - Хук перед коммитом смотрит `$CLAUDE_PROJECT_DIR`, а не worktree.
 - До route-keyed repartitioning (ADR-0013) Processor — singleton для слипания.
