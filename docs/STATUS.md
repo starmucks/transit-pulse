@@ -2,16 +2,14 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-11-27 · **Этап:** 4 · следующая задача **4.1 (#102)**
+**Обновлено:** 2026-11-29 · **Этап:** 4 · следующая задача **4.2 (#103)**
 
-## Сделано (сессия 2026-11-27)
-- **C3 ingest stamp** + ADR-0018 Accepted; **3.9 каркас** `deploy/demo/`; этап 3 закрыт локально; follow-up хоста [#101](https://github.com/starmucks/transit-pulse/issues/101).
-- **Этап 4 открыт:** [`docs/stages/stage-4.md`](stages/stage-4.md) · issues #102–#106.
-- Закрыты done-issues этапа 3: #79, #81, #84–#87.
-- **C3 cut + remasure:** Redis-first, pipelined HashGetAll, LingerMs=0, flush/tick 100 ms → live **p50 402 ms / p95 1.22 s** (n=2000) — цель &lt; 2 s **достигнута**.
+## Сделано (сессия 2026-11-29)
+- **4.1 (#102):** `tools/fetch-gtfs-snapshots.ps1`; Aspire API — `mbta` 402/9735, `entur-sky` 434/23444 routes/stops; NeTEx не нужен.
+- Ранее: этап 3 закрыт; этап 4 открыт (#102–#106); C3 p95 1.22 s.
 
 ## Следующий шаг
-1. **4.1 (#102)** — GTFS Bergen/Boston в том же импортёре.
+1. **4.2 (#103)** — Processor schedule/delay/stop events для Bergen и Boston.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — когда есть провайдер.
 
 ## Известные проблемы
