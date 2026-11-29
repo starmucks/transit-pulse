@@ -19,7 +19,7 @@ Redis GEO / Timescale        ──► API (feedId в путях уже есть
 web/                         ──► переключатель города + punctuality по городам
 ```
 
-- Ядро Processor/API не ветвится «if city == …» в бизнес-логике: различия — в адаптерах, конфиге `Schedule:FeedId` / TZ / service date и данных GTFS.
+- Ядро Processor/API не ветвится «if city == …» в бизнес-логике: различия — в адаптерах, конфиге `Schedule:Feeds` (или legacy `Schedule:FeedId`) / TZ / service date и данных GTFS.
 - Четвёртый город (Нидерланды) и ADR push vs pull — **опционально**, не блокер приёмки трёх городов.
 
 ## Задачи
@@ -34,11 +34,13 @@ web/                         ──► переключатель города +
 ✅ 2026-11-29: локальные снимки через `tools/fetch-gtfs-snapshots.ps1` (те же URL, что `gtfs-snapshot.sh`); Worker импортировал без правок ядра. Aspire API: `mbta` routes **402** / stops **9735**; `entur-sky` routes **434** / stops **23444**. Entur GTFS содержит routes/stops/trips/shapes/stop_times (+ `calendar_dates` без `calendar.txt`) — **NeTEx для 4.1 не нужен**.
 
 ### 4.2 Processor для Бергена и Бостона (#103)
-- [ ] Конфиг/мультифид: trip lookup, map matching, stop events, delay (у MBTA — из расписания, т.к. TU без delay), bunching — на тех же модулях, что HSL.
-- [ ] Регрессия на коротком срезе или контрактной выборке: stop events / delay согласуются с официальными данными «в разумных пределах» (метод в PR).
-- [ ] Метрики и consumer groups не ломают HSL-путь.
+- [x] Конфиг/мультифид: trip lookup, map matching, stop events, delay (у MBTA — из расписания, т.к. TU без delay), bunching — на тех же модулях, что HSL.
+- [x] Регрессия на коротком срезе или контрактной выборке: stop events / delay согласуются с официальными данными «в разумных пределах» (метод в PR).
+- [x] Метрики и consumer groups не ломают HSL-путь (unit + descriptor path; broken HSL stays `Malformed`).
 
 **Готово, когда:** для каждого из двух городов есть измеренный прогон (replay или live) с ненулевыми enriched positions и хотя бы одним классом stop events; отличия от HSL задокументированы.
+
+✅ 2026-11-29: один Processor, `Schedule:Feeds` (hsl / entur-sky / mbta) + `StartupWait` 2 min в Aspire. Lookup: HSL-дескриптор; иначе GTFS `trip_id` через `FindByGtfsTripId` (только если id **не** похож на четырёхчастный дескриптор). Schedules: **hsl 56 919**, **entur-sky 23 012**, **mbta 39 278** runs. Live Aspire: `vehicle_positions` **entur-sky 2 925** / **mbta 10 014**; `stop_events` (раннее окно) entur-sky arr/dep/pass **2/4/67**, mbta **155/152/343**. AppHost Kafka `127.0.0.1:19092`. **Сверка с GTFS timetable** (3 h, `ScheduleDeviation`, join 100 %): entur-sky arrival n=16 median −26 s / p95 abs 201 s / **100 % ≤ 5 min**; mbta arrival n=1666 median +154 s / p95 680 s / 70 % ≤ 5 min — метод и таблица в `docs/benchmarks.md` «Stage 4.2 — stop events vs GTFS timetable». **Отличия от HSL:** trip id = GTFS id; MBTA delay только после arrival; нет hsl-stop эталона; TZ `Europe/Oslo` / `America/New_York`.
 
 ### 4.3 Переключатель городов на карте (#104)
 - [ ] UI: выбор города/feed → SignalR `Subscribe` с нужным `feedId`, центровка viewport, атрибуция источника.

@@ -78,6 +78,66 @@ public sealed class TripScheduleTests
         Assert.Null(trip);
     }
 
+    [Theory]
+    [InlineData("1009/0/20261105/14:00:00", true)]
+    [InlineData("1009/0/20261105/xx:yy:zz", true)]
+    [InlineData("SKY:ServiceJourney:1", false)]
+    [InlineData("6123456789", false)]
+    [InlineData(null, false)]
+    public void LooksLikeHslDescriptor_is_the_four_slash_shape(string? tripId, bool expected) =>
+        Assert.Equal(expected, TripSchedule.LooksLikeHslDescriptor(tripId));
+
+    [Fact]
+    public void Gtfs_trip_id_prefers_the_observation_service_day()
+    {
+        var first = Trip("SKY:ServiceJourney:1", "line", 0, 8, 0, _day);
+        var second = Trip("SKY:ServiceJourney:1", "line", 0, 8, 0, _nextDay);
+        var schedule = Schedule(first, second);
+
+        // Mid-morning on the next day: today's 08:00 is closer than yesterday's.
+        var result = schedule.FindByGtfsTripId("SKY:ServiceJourney:1", _nextDay, 10 * 3600, out var trip);
+
+        Assert.Equal(TripResolution.Found, result);
+        Assert.Same(second, trip);
+    }
+
+    [Fact]
+    public void Gtfs_trip_id_falls_back_to_the_neighbouring_service_day()
+    {
+        var run = Trip("SKY:ServiceJourney:1", "line", 0, 8, 0, _day);
+        var schedule = Schedule(run);
+
+        var result = schedule.FindByGtfsTripId("SKY:ServiceJourney:1", _nextDay, 10 * 3600, out var trip);
+
+        Assert.Equal(TripResolution.Found, result);
+        Assert.Same(run, trip);
+    }
+
+    [Fact]
+    public void Gtfs_trip_id_after_midnight_keeps_yesterdays_late_start()
+    {
+        var yesterday = Trip("SKY:ServiceJourney:1", "line", 0, 23, 0, _day);
+        var today = Trip("SKY:ServiceJourney:1", "line", 0, 23, 0, _nextDay);
+        var schedule = Schedule(yesterday, today);
+
+        // 00:30 on the next calendar day: still closer to yesterday's 23:00 than to today's.
+        var result = schedule.FindByGtfsTripId("SKY:ServiceJourney:1", _nextDay, 30 * 60, out var trip);
+
+        Assert.Equal(TripResolution.Found, result);
+        Assert.Same(yesterday, trip);
+    }
+
+    [Fact]
+    public void Unknown_gtfs_trip_id_on_a_loaded_day_is_no_departure()
+    {
+        var schedule = Schedule(Trip("SKY:ServiceJourney:1", "line", 0, 8, 0));
+
+        var result = schedule.FindByGtfsTripId("SKY:ServiceJourney:missing", _day, 12 * 3600, out var trip);
+
+        Assert.Equal(TripResolution.NoDeparture, result);
+        Assert.Null(trip);
+    }
+
     [Fact]
     public void Two_runs_of_a_route_at_one_time_are_ambiguous_by_route_but_not_by_variant()
     {

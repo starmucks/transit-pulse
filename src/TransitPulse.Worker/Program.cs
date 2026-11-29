@@ -35,6 +35,9 @@ builder.Services.AddOptions<WorkerKafkaOptions>()
     .Validate(
         o => o.PositionsAutoOffsetReset is "Earliest" or "Latest",
         "Kafka:PositionsAutoOffsetReset must be Earliest or Latest.")
+    .Validate(
+        o => o.StopEventsAutoOffsetReset is "Earliest" or "Latest",
+        "Kafka:StopEventsAutoOffsetReset must be Earliest or Latest.")
     .ValidateOnStart();
 builder.Services.AddOptions<PositionSinkOptions>()
     .BindConfiguration(PositionSinkOptions.SectionName)

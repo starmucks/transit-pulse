@@ -37,7 +37,7 @@ internal sealed partial class PositionConsumer(
     private static readonly TimeSpan _queueFullBackoff = TimeSpan.FromMilliseconds(100);
 
     private readonly ProcessorKafkaOptions _options = options.Value;
-    private BunchingEventTimeBuffer _bunching = new(schedule.TimeZone);
+    private BunchingEventTimeBuffer _bunching = new(schedule.TimeZoneFor);
 
     // Touched only by the loop.
     private readonly Dictionary<int, PartitionState> _partitions = [];

@@ -95,7 +95,7 @@ public sealed class BunchingEventTimeBufferTests
     }
 
     [Fact]
-    public void Pending_snapshot_cannot_restore_without_its_trip()
+    public void Pending_snapshot_drops_observations_whose_trip_left_the_window()
     {
         var fixture = new Fixture();
         var buffer = new BunchingEventTimeBuffer(TimeZoneInfo.Utc);
@@ -103,8 +103,9 @@ public sealed class BunchingEventTimeBufferTests
         Fixture.Observe(buffer, [], partition: 0, vehicle: "leader", fixture.Leader, 0, fixture.Length * 0.06);
         var incomplete = new TripSchedule([_day], [fixture.Follower]);
 
-        Assert.Throws<InvalidOperationException>(() =>
-            BunchingEventTimeBuffer.Restore(buffer.Capture(), incomplete, TimeZoneInfo.Utc));
+        var restored = BunchingEventTimeBuffer.Restore(buffer.Capture(), incomplete, TimeZoneInfo.Utc);
+
+        Assert.Empty(restored.Capture().Pending);
     }
 
     private sealed class Fixture

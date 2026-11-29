@@ -17,8 +17,9 @@ public sealed class TripScheduleReader(NpgsqlDataSource dataSource)
     // and a read that times out would only start over a minute later.
     private const int ReadTimeoutSeconds = 120;
 
-    // A day's services are the calendar's, minus the days calendar_dates removes, plus the days it adds. A run without
-    // a direction or a first departure cannot be found by a descriptor anyway; neither occurs in HSL snapshots.
+    // A day's services are the calendar's, minus the days calendar_dates removes, plus the days it adds. Missing
+    // direction_id becomes 0 so GTFS trip_id lookup (MBTA/Entur) still loads the run; HSL descriptors need a direction
+    // and HSL snapshots always have one. A run without a first departure cannot be found either way.
     //
     // MATERIALIZED fixes the order: runs first, their first stops after. Otherwise statistics decide, and after an
     // ANALYZE the planner may look up the first stop of all 375 000 trips of an HSL snapshot instead of the 71 000 runs
@@ -41,10 +42,9 @@ public sealed class TripScheduleReader(NpgsqlDataSource dataSource)
             FROM days d
             JOIN gtfs.calendar_dates x ON x.snapshot_id = $1 AND x.date = d.date AND x.added
         ), runs AS MATERIALIZED (
-            SELECT s.date, t.trip_id, t.route_id, t.direction_id, t.shape_id
+            SELECT s.date, t.trip_id, t.route_id, COALESCE(t.direction_id, 0) AS direction_id, t.shape_id
             FROM services s
             JOIN gtfs.trips t ON t.snapshot_id = $1 AND t.service_id = s.service_id
-            WHERE t.direction_id IS NOT NULL
         )
         SELECT r.date, r.trip_id, r.route_id, r.direction_id, first_call.departure_sec, r.shape_id
         FROM runs r

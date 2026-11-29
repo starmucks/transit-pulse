@@ -894,3 +894,28 @@ Steady ~100+ vehicles; buffer filled to capacity.
 | **send → browser** | 3 ms | 13 ms | 2 000 |
 
 **Vs goal C3 (p95 &lt; 2 s):** **met** on this window (1.22 s). Prior post–ADR-0018 total p95 was ~3.7 s.
+
+## Stage 4.2 — stop events vs GTFS timetable (Bergen / Boston)
+
+Neither Entur nor MBTA publishes an HSL-style stop-event ground truth. The contract check for task 4.2 therefore
+compares our detected `arrival` / `departure` rows in `stop_events` to the **active GTFS** `stop_times` of the same
+`trip_id` + `stop_sequence`, using `ScheduleDeviation` (local service day, noon−12 h, feed TZ). `passed` is not scored
+(no scheduled instant). `stop_events.delay_sec` is still null from the sink (known STATUS item); the deviation here is
+computed only for this measurement.
+
+**Window:** live Aspire, events with `at` in the last **3 h** before 2026-11-29 ~20:25 UTC. Active snapshots:
+`entur-sky` 5, `mbta` 6. Join coverage on arr/dep: **100 %** (every event had a matching `stop_times` row).
+
+| Feed | Kind | n | Median signed | Absolute p95 | Within 2 min | Within 5 min |
+|---|---|---:|---:|---:|---:|---:|
+| entur-sky | arrival | 16 | −26 s | 201 s | 56 % | **100 %** |
+| entur-sky | departure | 23 | +47 s | 228 s | 78 % | 96 % |
+| mbta | arrival | 1 666 | +154 s | 680 s | 36 % | 70 % |
+| mbta | departure | 1 736 | +181 s | 749 s | 35 % | 67 % |
+
+- **Bergen:** small live sample (evening); every arrival within 5 min of the timetable; median near on-time.
+- **Boston:** much denser sample; median ~2.5–3 min late vs schedule is consistent with urban bus/rail running late,
+  not with a broken trip_id or stop_sequence path (100 % join). Absolute p95 of 10–12 min includes truly late trips.
+- This is **not** the HSL 2.7 stop-feed match (class + ≤10 s p95). MBTA TripUpdates still carry no `delay` field
+  (stage 1); ET/TU absolute times are predictions, not observed stop calls, so the timetable is the shared official
+  baseline for both cities until a stop-call archive exists.

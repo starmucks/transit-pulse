@@ -100,13 +100,16 @@ public sealed class ProcessorCheckpointTests
     }
 
     [Fact]
-    public void Scheduled_state_cannot_restore_without_the_current_schedule()
+    public void Scheduled_state_restores_without_trip_bound_bunching_when_schedule_is_empty()
     {
         var state = ScheduledState();
         var saved = ProcessorCheckpoint.Capture(state.Partitions, state.Buffer, state.Ownership);
 
-        Assert.Throws<InvalidOperationException>(() =>
-            ProcessorCheckpoint.Restore(saved, new CurrentTripSchedule("hsl", TimeZoneInfo.Utc)));
+        // Track-only vehicles survive; pending/detector rows that need trips are dropped so assign can continue.
+        var restored = ProcessorCheckpoint.Restore(saved, new CurrentTripSchedule("hsl", TimeZoneInfo.Utc));
+
+        Assert.Equal(2, restored.Partitions.Sum(partition => partition.Value.Capture().Vehicles.Length));
+        Assert.Empty(restored.Bunching.Capture().Pending);
     }
 
     [Fact]

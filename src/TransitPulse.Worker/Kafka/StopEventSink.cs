@@ -123,7 +123,7 @@ internal sealed partial class StopEventSink(
         ClientId = "transitpulse-worker-stop-events",
         GroupId = _options.GroupId,
         EnableAutoCommit = false,
-        AutoOffsetReset = AutoOffsetReset.Earliest,
+        AutoOffsetReset = Enum.Parse<AutoOffsetReset>(_options.StopEventsAutoOffsetReset, ignoreCase: true),
         EnablePartitionEof = true,
     }).Build();
 

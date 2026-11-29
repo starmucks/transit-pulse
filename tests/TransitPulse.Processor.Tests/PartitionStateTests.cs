@@ -173,6 +173,89 @@ public sealed class PartitionStateTests
     }
 
     [Fact]
+    public void Gtfs_trip_id_of_a_configured_feed_is_resolved_by_identity()
+    {
+        DateOnly day = new(2026, 11, 5);
+        var run = new ScheduledTrip("SKY:ServiceJourney:6_1234", "300", 0, 12 * 3600, day);
+        var schedule = new CurrentTripSchedule("entur-sky", TimeZoneInfo.Utc);
+        schedule.Replace(new TripSchedule([day], [run]));
+
+        var result = new PartitionState(schedule).Process(
+            0, "entur-sky/1", OnTrip("entur-sky", "SKY:ServiceJourney:6_1234"));
+
+        Assert.Equal(TripResolution.Found, result.Trip);
+        Assert.Equal("SKY:ServiceJourney:6_1234", result.Run!.TripId);
+        Assert.Equal("SKY:ServiceJourney:6_1234", result.Position!.Schedule!.TripId);
+    }
+
+    [Fact]
+    public void Broken_hsl_descriptor_stays_malformed_and_is_not_a_gtfs_trip_id()
+    {
+        DateOnly day = new(2026, 11, 5);
+        // A GTFS trip_id that equals a broken descriptor must not be found via the identity fallback.
+        var run = new ScheduledTrip("1009/0/20261105/xx:yy:zz", "1009", 0, 14 * 3600, day);
+        var schedule = new CurrentTripSchedule("hsl", TimeZoneInfo.Utc);
+        schedule.Replace(new TripSchedule([day], [run]));
+
+        var result = new PartitionState(schedule).Process(
+            0, Vehicle, OnTrip("hsl", "1009/0/20261105/xx:yy:zz"));
+
+        Assert.Equal(TripResolution.Malformed, result.Trip);
+        Assert.Null(result.Run);
+        Assert.Null(result.Position!.Schedule);
+    }
+
+    [Fact]
+    public void Multi_feed_schedule_resolves_each_feed_and_restores_per_feed_slots()
+    {
+        DateOnly day = new(2026, 11, 5);
+        var entur = new ScheduledTrip("SKY:ServiceJourney:1", "300", 0, 12 * 3600, day);
+        var mbta = new ScheduledTrip("6123456789", "Red", 1, 13 * 3600, day);
+        var schedule = new CurrentTripSchedule(
+        [
+            ("entur-sky", TimeZoneInfo.Utc),
+            ("mbta", TimeZoneInfo.Utc),
+        ]);
+        schedule.Replace("entur-sky", new TripSchedule([day], [entur]));
+        schedule.Replace("mbta", new TripSchedule([day], [mbta]));
+
+        var state = new PartitionState(schedule);
+        var sky = state.Process(0, "entur-sky/1", OnTrip("entur-sky", "SKY:ServiceJourney:1"));
+        var boston = state.Process(1, "mbta/y1", OnTrip("mbta", "6123456789", seconds: 1));
+
+        Assert.Equal(TripResolution.Found, sky.Trip);
+        Assert.Equal(TripResolution.Found, boston.Trip);
+
+        var restored = PartitionState.Restore(state.Capture(), schedule);
+        Assert.Equal(2, restored.Capture().Vehicles.Length);
+        Assert.NotNull(schedule.ReadCurrent("entur-sky"));
+        Assert.NotNull(schedule.ReadCurrent("mbta"));
+    }
+
+    [Fact]
+    public void Gtfs_trip_id_arrival_writes_a_stop_event_and_schedule_delay()
+    {
+        // MBTA has no source DelaySec; after an arrival the enriched delay is calculated from the timetable.
+        DateOnly day = new(2026, 11, 5);
+        var line = new RouteShape([60.1, 60.3], [24.9, 24.9]);
+        var stops = new StopPattern(line, [new StopPoint("70061", 1, 60.2, 24.9)]);
+        var timetable = new StopTimetable([new ScheduledStopTime(1, 12 * 3600, 12 * 3600)]);
+        var run = new ScheduledTrip("6123456789", "Red", 0, 12 * 3600, day, line, stops, timetable);
+        var schedule = new CurrentTripSchedule("mbta", TimeZoneInfo.Utc);
+        schedule.Replace(new TripSchedule([day], [run]));
+        var state = new PartitionState(schedule);
+
+        state.Process(0, "mbta/y1890", OnTrip("mbta", "6123456789", 0, 60.1995));
+        state.Process(1, "mbta/y1890", OnTrip("mbta", "6123456789", 5, 60.19985));
+        var arrived = state.Process(2, "mbta/y1890", OnTrip("mbta", "6123456789", 6, 60.19985));
+
+        Assert.Equal(TripResolution.Found, arrived.Trip);
+        Assert.Equal(new DelayCheck(DelayCheckResult.NoSourceDelay, CalculatedSec: 5), arrived.Delay);
+        Assert.Equal(5, arrived.Position!.DelaySec);
+        Assert.Contains(state.StopEvents, e => e.Kind == StopEventKind.Arrival && e.FeedId == "mbta");
+    }
+
+    [Fact]
     public void Dropped_position_makes_no_lookup()
     {
         var schedule = new CurrentTripSchedule("hsl", TimeZoneInfo.Utc);
@@ -369,7 +452,7 @@ public sealed class PartitionStateTests
     }
 
     [Fact]
-    public void Active_schedule_state_cannot_restore_without_its_trip()
+    public void Active_schedule_state_drops_vehicles_whose_trip_left_the_window()
     {
         var line = new RouteShape([60.1, 60.3], [24.9, 24.9]);
         var schedule = new CurrentTripSchedule("hsl", TimeZoneInfo.Utc);
@@ -378,6 +461,60 @@ public sealed class PartitionStateTests
         state.Process(0, Vehicle, OnTrip("hsl", "1009/0/20261105/14:00:00"));
         schedule.Replace(ScheduleOf(15));
 
-        Assert.Throws<InvalidOperationException>(() => PartitionState.Restore(state.Capture(), schedule));
+        var restored = PartitionState.Restore(state.Capture(), schedule);
+
+        Assert.Empty(restored.Capture().Vehicles);
+    }
+
+    [Fact]
+    public void Multi_feed_restore_keeps_hsl_when_another_feeds_schedule_is_empty()
+    {
+        DateOnly day = new(2026, 11, 5);
+        var hslRun = new ScheduledTrip("1009_x", "1009", 0, 14 * 3600, day);
+        var schedule = new CurrentTripSchedule(
+        [
+            ("hsl", TimeZoneInfo.Utc),
+            ("mbta", TimeZoneInfo.Utc),
+        ]);
+        schedule.Replace("hsl", new TripSchedule([day], [hslRun]));
+        // mbta slot configured but not loaded yet.
+        var state = new PartitionState(schedule);
+        state.Process(0, Vehicle, OnTrip("hsl", "1009/0/20261105/14:00:00"));
+
+        var restored = PartitionState.Restore(state.Capture(), schedule);
+
+        Assert.Single(restored.Capture().Vehicles);
+        Assert.Equal(Vehicle, restored.Capture().Vehicles[0].Key);
+    }
+
+    [Fact]
+    public void Gtfs_trip_id_uses_the_feeds_time_zone_for_the_service_day()
+    {
+        // 2026-11-05 03:30 UTC = 2026-11-04 22:30 America/New_York — must prefer the 4th, not the 5th.
+        DateOnly fourth = new(2026, 11, 4);
+        DateOnly fifth = new(2026, 11, 5);
+        var eastern = TimeZoneInfo.FindSystemTimeZoneById(
+            OperatingSystem.IsWindows() ? "Eastern Standard Time" : "America/New_York");
+        var yesterday = new ScheduledTrip("6123456789", "Red", 0, 22 * 3600, fourth);
+        var today = new ScheduledTrip("6123456789", "Red", 0, 22 * 3600, fifth);
+        var schedule = new CurrentTripSchedule("mbta", eastern);
+        schedule.Replace(new TripSchedule([fourth, fifth], [yesterday, today]));
+        var payload = PositionMessage.Value(new VehiclePosition(
+            "mbta",
+            "y1",
+            "6123456789",
+            "Red",
+            42.3,
+            -71.1,
+            null,
+            null,
+            null,
+            null,
+            new DateTimeOffset(2026, 11, 5, 3, 30, 0, TimeSpan.Zero)));
+
+        var result = new PartitionState(schedule).Process(0, "mbta/y1", payload);
+
+        Assert.Equal(TripResolution.Found, result.Trip);
+        Assert.Equal(fourth, result.Run!.ServiceDate);
     }
 }

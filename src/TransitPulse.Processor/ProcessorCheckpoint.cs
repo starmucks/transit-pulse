@@ -70,15 +70,17 @@ internal static class ProcessorCheckpoint
             throw new ArgumentException($"Unsupported or incomplete Processor checkpoint version {snapshot.Version}.", nameof(snapshot));
         }
 
-        var currentSchedule = schedule.ReadCurrent();
-        var bunching = BunchingEventTimeBuffer.Restore(snapshot.Bunching, currentSchedule, schedule.TimeZone);
+        var bunching = BunchingEventTimeBuffer.Restore(
+            snapshot.Bunching,
+            schedule.ReadCurrent,
+            schedule.TimeZoneFor);
         var partitions = new Dictionary<int, PartitionState>(snapshot.Partitions.Length);
         var partitionSnapshots = new Dictionary<int, PartitionStateSnapshot>(snapshot.Partitions.Length);
         foreach (var saved in snapshot.Partitions)
         {
             if (saved.Partition < 0
                 || !partitionSnapshots.TryAdd(saved.Partition, saved.State)
-                || !partitions.TryAdd(saved.Partition, PartitionState.Restore(saved.State, schedule, currentSchedule)))
+                || !partitions.TryAdd(saved.Partition, PartitionState.Restore(saved.State, schedule)))
             {
                 throw new ArgumentException("The Processor checkpoint contains an invalid or duplicate partition.", nameof(snapshot));
             }
@@ -99,9 +101,14 @@ internal static class ProcessorCheckpoint
             foreach (var savedVehicle in saved.Vehicles)
             {
                 var vehicle = ValidateVehicle(savedVehicle.FeedId, savedVehicle.VehicleId);
+                // Vehicle may have been dropped when its trip was absent from the current schedule.
+                if (!partition.Vehicles.Any(item => item.Key == $"{vehicle.FeedId}/{vehicle.VehicleId}"))
+                {
+                    continue;
+                }
+
                 if (!vehicles.Add((vehicle.FeedId, vehicle.VehicleId))
-                    || !ownedVehicles.Add((vehicle.FeedId, vehicle.VehicleId))
-                    || !partition.Vehicles.Any(item => item.Key == $"{vehicle.FeedId}/{vehicle.VehicleId}"))
+                    || !ownedVehicles.Add((vehicle.FeedId, vehicle.VehicleId)))
                 {
                     throw new ArgumentException("The Processor checkpoint contains invalid vehicle ownership.", nameof(snapshot));
                 }
@@ -110,7 +117,8 @@ internal static class ProcessorCheckpoint
             ownership.Add(saved.Partition, vehicles);
         }
 
-        RequireDetectorOwnership(snapshot.Bunching, ownedVehicles);
+        // Use the restored buffer: soft-skipped trips are already gone; the raw snapshot may still list them.
+        RequireDetectorOwnership(bunching.Capture(), ownedVehicles);
         return new RestoredProcessorState(partitions, bunching, ownership);
     }
 

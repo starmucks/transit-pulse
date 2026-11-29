@@ -26,7 +26,7 @@ public sealed class BunchingDetector
     private static readonly TimeSpan _freshness = TimeSpan.FromSeconds(PositionFreshnessSeconds);
     private static readonly TimeSpan _sweepInterval = TimeSpan.FromSeconds(ConfirmationSeconds);
 
-    private readonly TimeZoneInfo _timeZone;
+    private readonly Func<string, TimeZoneInfo> _timeZoneFor;
     private readonly Dictionary<LineKey, LineState> _lines = [];
     private readonly Dictionary<VehicleKey, LineKey> _lineOfVehicle = [];
     private readonly ConditionalWeakTable<StopTimetable, TimelineHolder> _timelines = new();
@@ -37,11 +37,18 @@ public sealed class BunchingDetector
     private DateTimeOffset _latestAt;
     private DateTimeOffset _lastSweepAt;
 
-    /// <summary>Creates a detector for one schedule feed.</summary>
+    /// <summary>Creates a detector that uses one time zone for every feed (single-feed hosts and tests).</summary>
     /// <param name="timeZone">The schedule feed's local time zone.</param>
     public BunchingDetector(TimeZoneInfo timeZone)
+        : this(_ => timeZone ?? throw new ArgumentNullException(nameof(timeZone)))
     {
-        _timeZone = timeZone ?? throw new ArgumentNullException(nameof(timeZone));
+    }
+
+    /// <summary>Creates a detector that resolves each feed's local time zone (multi-feed Processor).</summary>
+    /// <param name="timeZoneFor">Maps a position's feed id to that feed's schedule time zone.</param>
+    public BunchingDetector(Func<string, TimeZoneInfo> timeZoneFor)
+    {
+        _timeZoneFor = timeZoneFor ?? throw new ArgumentNullException(nameof(timeZoneFor));
     }
 
     internal BunchingDetectorSnapshot Capture()
@@ -104,9 +111,16 @@ public sealed class BunchingDetector
     internal static BunchingDetector Restore(
         BunchingDetectorSnapshot snapshot,
         TripSchedule? schedule,
-        TimeZoneInfo timeZone)
+        TimeZoneInfo timeZone) =>
+        Restore(snapshot, _ => schedule, _ => timeZone ?? throw new ArgumentNullException(nameof(timeZone)));
+
+    internal static BunchingDetector Restore(
+        BunchingDetectorSnapshot snapshot,
+        Func<string, TripSchedule?> scheduleFor,
+        Func<string, TimeZoneInfo> timeZoneFor)
     {
-        ArgumentNullException.ThrowIfNull(timeZone);
+        ArgumentNullException.ThrowIfNull(scheduleFor);
+        ArgumentNullException.ThrowIfNull(timeZoneFor);
         if (snapshot.Lines is null
             || !ValidTime(snapshot.LatestAt, allowDefault: snapshot.Lines.Length == 0)
             || !ValidTime(snapshot.LastSweepAt, allowDefault: true)
@@ -115,7 +129,7 @@ public sealed class BunchingDetector
             throw InvalidSnapshot();
         }
 
-        var detector = new BunchingDetector(timeZone)
+        var detector = new BunchingDetector(timeZoneFor)
         {
             _latestAt = snapshot.LatestAt,
             _lastSweepAt = snapshot.LastSweepAt,
@@ -132,7 +146,13 @@ public sealed class BunchingDetector
                 throw InvalidSnapshot();
             }
 
-            var patternTrip = Rebind(schedule, savedLine.PatternTripId, savedLine.PatternServiceDate);
+            var schedule = scheduleFor(savedLine.FeedId);
+            // Feed schedule not loaded or pattern trip rolled off: drop the line so another feed can still restore.
+            if (!TryRebind(schedule, savedLine.PatternTripId, savedLine.PatternServiceDate, out var patternTrip))
+            {
+                continue;
+            }
+
             var pattern = RequireLine(patternTrip, savedLine, pattern: null, requireTimetable: false).Stops!;
             var lineKey = new LineKey(savedLine.FeedId, savedLine.RouteId, savedLine.DirectionId, pattern);
             var line = new LineState();
@@ -152,8 +172,12 @@ public sealed class BunchingDetector
                     throw InvalidSnapshot();
                 }
 
-                var trip = RequireLine(
-                    Rebind(schedule, saved.TripId, saved.ServiceDate), savedLine, pattern, requireTimetable: true);
+                if (!TryRebind(schedule, saved.TripId, saved.ServiceDate, out var rebound))
+                {
+                    continue;
+                }
+
+                var trip = RequireLine(rebound, savedLine, pattern, requireTimetable: true);
                 var vehicleKey = new VehicleKey(saved.Position.FeedId, saved.Position.VehicleId);
                 var observation = new Observation(saved.Position, trip, trip.Timetable!, saved.AlongMetres);
                 if (!line.Vehicles.TryAdd(vehicleKey, observation)
@@ -166,10 +190,14 @@ public sealed class BunchingDetector
             foreach (var saved in savedLine.Episodes)
             {
                 ValidateEpisode(saved, savedLine, snapshot.LatestAt);
-                RequireLine(
-                    Rebind(schedule, saved.FollowerTripId, saved.FollowerServiceDate), savedLine, pattern, requireTimetable: false);
-                RequireLine(
-                    Rebind(schedule, saved.LeaderTripId, saved.LeaderServiceDate), savedLine, pattern, requireTimetable: false);
+                if (!TryRebind(schedule, saved.FollowerTripId, saved.FollowerServiceDate, out var follower)
+                    || !TryRebind(schedule, saved.LeaderTripId, saved.LeaderServiceDate, out var leader))
+                {
+                    continue;
+                }
+
+                RequireLine(follower, savedLine, pattern, requireTimetable: false);
+                RequireLine(leader, savedLine, pattern, requireTimetable: false);
                 var pair = new PairKey(
                     new VehicleKey(saved.FollowerFeedId, saved.FollowerVehicleId),
                     new VehicleKey(saved.LeaderFeedId, saved.LeaderVehicleId),
@@ -185,6 +213,11 @@ public sealed class BunchingDetector
                 {
                     throw InvalidSnapshot();
                 }
+            }
+
+            if (line.Vehicles.Count == 0 && line.Episodes.Count == 0)
+            {
+                detector._lines.Remove(lineKey);
             }
         }
 
@@ -374,8 +407,8 @@ public sealed class BunchingDetector
         }
 
         var actual = followerThere - followerHere;
-        var scheduled = (ServiceDayStart(follower.Trip.ServiceDate).AddSeconds(followerHere)
-            - ServiceDayStart(leader.Trip.ServiceDate).AddSeconds(leaderHere)).TotalSeconds;
+        var scheduled = (ServiceDayStart(follower.Position.FeedId, follower.Trip.ServiceDate).AddSeconds(followerHere)
+            - ServiceDayStart(leader.Position.FeedId, leader.Trip.ServiceDate).AddSeconds(leaderHere)).TotalSeconds;
         if (scheduled <= 0)
         {
             return false;
@@ -397,10 +430,10 @@ public sealed class BunchingDetector
             observation.Timetable,
             _ => new TimelineHolder(Timeline.Build(observation.Trip.Stops!, observation.Timetable))).Timeline;
 
-    private DateTimeOffset ServiceDayStart(DateOnly date)
+    private DateTimeOffset ServiceDayStart(string feedId, DateOnly date)
     {
         var localNoon = DateTime.SpecifyKind(date.ToDateTime(new TimeOnly(12, 0)), DateTimeKind.Unspecified);
-        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(localNoon, _timeZone)).AddHours(-12);
+        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(localNoon, _timeZoneFor(feedId))).AddHours(-12);
     }
 
     private void SweepIfDue()
@@ -489,9 +522,25 @@ public sealed class BunchingDetector
     }
 
     private static ScheduledTrip Rebind(TripSchedule? schedule, string tripId, DateOnly serviceDate) =>
-        schedule is not null && schedule.TryFindByIdentity(tripId, serviceDate, out var trip)
-            ? trip!
+        TryRebind(schedule, tripId, serviceDate, out var trip)
+            ? trip
             : throw new InvalidOperationException($"Trip {tripId} on {serviceDate} is absent from the current schedule.");
+
+    private static bool TryRebind(
+        TripSchedule? schedule,
+        string tripId,
+        DateOnly serviceDate,
+        out ScheduledTrip trip)
+    {
+        if (schedule is not null && schedule.TryFindByIdentity(tripId, serviceDate, out var found) && found is not null)
+        {
+            trip = found;
+            return true;
+        }
+
+        trip = null!;
+        return false;
+    }
 
     private static ScheduledTrip RequireLine(
         ScheduledTrip trip,

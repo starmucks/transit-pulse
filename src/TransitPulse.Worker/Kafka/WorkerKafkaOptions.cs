@@ -30,7 +30,12 @@ internal sealed class WorkerKafkaOptions
     public TimeSpan CommitInterval { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// Offset reset for the position sink only (<c>Earliest</c> or <c>Latest</c>). Stop-event sink stays Earliest.
+    /// Offset reset for the position sink (<c>Earliest</c> or <c>Latest</c>).
     /// </summary>
     public string PositionsAutoOffsetReset { get; set; } = "Earliest";
+
+    /// <summary>
+    /// Offset reset for the stop-event sink (<c>Earliest</c> or <c>Latest</c>). Aspire demos use Latest.
+    /// </summary>
+    public string StopEventsAutoOffsetReset { get; set; } = "Earliest";
 }
