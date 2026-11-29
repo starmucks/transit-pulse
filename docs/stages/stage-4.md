@@ -25,11 +25,13 @@ web/                         ──► переключатель города +
 ## Задачи
 
 ### 4.1 GTFS Бергена и Бостона в том же импортёре (#102)
-- [ ] Снимки Entur (Bergen/Skyss) и MBTA в раскладке `{feed}/{stamp}.zip` + `.sha256`, как у HSL.
-- [ ] Импорт через существующий `GtfsImporter` / Worker без форка пайплайна; при дырах Entur GTFS — зафиксировать, нужен ли NeTEx (отдельное решение/ADR).
-- [ ] Проверка: маршруты/остановки читаются API `GET /api/v1/feeds/{feed}/…` для `entur-sky` (или канонический feed id) и `mbta`.
+- [x] Снимки Entur (Bergen/Skyss) и MBTA в раскладке `{feed}/{stamp}.zip` + `.sha256`, как у HSL.
+- [x] Импорт через существующий `GtfsImporter` / Worker без форка пайплайна; при дырах Entur GTFS — зафиксировать, нужен ли NeTEx (отдельное решение/ADR).
+- [x] Проверка: маршруты/остановки читаются API `GET /api/v1/feeds/{feed}/…` для `entur-sky` (или канонический feed id) и `mbta`.
 
 **Готово, когда:** на Aspire после импорта каталог обоих городов непустой; тест или ручная сверка количества routes/stops записана в PR.
+
+✅ 2026-11-29: локальные снимки через `tools/fetch-gtfs-snapshots.ps1` (те же URL, что `gtfs-snapshot.sh`); Worker импортировал без правок ядра. Aspire API: `mbta` routes **402** / stops **9735**; `entur-sky` routes **434** / stops **23444**. Entur GTFS содержит routes/stops/trips/shapes/stop_times (+ `calendar_dates` без `calendar.txt`) — **NeTEx для 4.1 не нужен**.
 
 ### 4.2 Processor для Бергена и Бостона (#103)
 - [ ] Конфиг/мультифид: trip lookup, map matching, stop events, delay (у MBTA — из расписания, т.к. TU без delay), bunching — на тех же модулях, что HSL.
@@ -70,7 +72,7 @@ web/                         ──► переключатель города +
 
 1. Сначала **три города** (HSL, Entur Bergen, MBTA); 4-й город не блокер.
 2. Публичный demo-хост (#101) **параллелен** этапу 4, не блокирует C2a.
-3. NeTEx для Entur — только если GTFS-выгрузка недостаточна (решение после 4.1).
+3. NeTEx для Entur — только если GTFS-выгрузка недостаточна. **Решение 2026-11-29 (после 4.1):** `rb_sky-aggregated-gtfs.zip` достаточно для каталога и дальнейшего Processor; NeTEx не берём в этап 4.
 
 ## Риски
 
