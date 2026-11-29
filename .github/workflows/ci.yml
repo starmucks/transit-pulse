@@ -33,18 +33,53 @@ jobs:
 
       - run: dotnet build TransitPulse.slnx -c Release --no-restore
 
-      # Replay.Tests has SIGSEGV'd (exit 139, "Zero tests ran") when its Testcontainers
-      # host starts in parallel with Integration.Tests; run it alone after the rest.
+      # Replay.Tests runs in the separate `replay` job: same-runner isolation after
+      # Integration.Tests was not enough to stop the SIGSEGV (exit 139) flake.
       - name: Test (except Replay)
         run: |
           set -euo pipefail
           mapfile -t projects < <(dotnet sln TransitPulse.slnx list | grep '\.Tests\.csproj$' | grep -v 'Replay\.Tests')
           printf '%s\n' "${projects[@]}" | xargs -n1 -P8 -I{} dotnet test {} -c Release --no-build
 
-      - name: Test Replay (isolated)
-        run: dotnet test tests/TransitPulse.Replay.Tests -c Release --no-build
-
       - run: dotnet format TransitPulse.slnx --verify-no-changes --no-restore
+
+  # Fresh runner + retries: Replay.Tests still SIGSEGV'd (exit 139, "Zero tests ran")
+  # after Testcontainers was ready when run in the same job as Integration.Tests.
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - run: dotnet restore tests/TransitPulse.Replay.Tests/TransitPulse.Replay.Tests.csproj
+
+      - run: dotnet build tests/TransitPulse.Replay.Tests/TransitPulse.Replay.Tests.csproj -c Release --no-restore
+
+      - name: Test Replay
+        run: |
+          set -uo pipefail
+          attempts=3
+          for attempt in $(seq 1 "$attempts"); do
+            echo "::group::Replay attempt ${attempt}/${attempts}"
+            status=0
+            dotnet test tests/TransitPulse.Replay.Tests -c Release --no-build || status=$?
+            echo "::endgroup::"
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            echo "Replay attempt ${attempt}/${attempts} failed with exit ${status}"
+            if [ "$attempt" -eq "$attempts" ]; then
+              exit "$status"
+            fi
+            # Drop leftover Testcontainers/Ryuk state before the next try.
+            docker ps -aq | xargs -r docker rm -f || true
+            docker system prune -f || true
+            sleep 5
+          done
 
   # The collector ships as a Native AOT binary; build and test do not run trim analysis or the native code.
   aot:
