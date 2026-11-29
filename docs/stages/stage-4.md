@@ -35,12 +35,12 @@ web/                         ──► переключатель города +
 
 ### 4.2 Processor для Бергена и Бостона (#103)
 - [x] Конфиг/мультифид: trip lookup, map matching, stop events, delay (у MBTA — из расписания, т.к. TU без delay), bunching — на тех же модулях, что HSL.
-- [ ] Регрессия на коротком срезе или контрактной выборке: stop events / delay согласуются с официальными данными «в разумных пределах» (метод в PR).
+- [x] Регрессия на коротком срезе или контрактной выборке: stop events / delay согласуются с официальными данными «в разумных пределах» (метод в PR).
 - [x] Метрики и consumer groups не ломают HSL-путь (unit + descriptor path; broken HSL stays `Malformed`).
 
 **Готово, когда:** для каждого из двух городов есть измеренный прогон (replay или live) с ненулевыми enriched positions и хотя бы одним классом stop events; отличия от HSL задокументированы.
 
-✅ 2026-11-29: один Processor, `Schedule:Feeds` (hsl / entur-sky / mbta) + `StartupWait` 2 min в Aspire. Lookup: HSL-дескриптор; иначе GTFS `trip_id` через `FindByGtfsTripId` (только если id **не** похож на четырёхчастный дескриптор). Schedules: **hsl 56 919**, **entur-sky 23 012**, **mbta 39 278** runs. Live Aspire (~15 min window): `vehicle_positions` **entur-sky 2 925** / **mbta 10 014**; `stop_events` entur-sky arrival **2** / departure **4** / passed **67**, mbta arrival **155** / departure **152** / passed **343** (HSL path intact). AppHost Kafka advertise/bootstrap `127.0.0.1:19092` (Windows `localhost`→`::1`). **Отличия от HSL:** trip id = GTFS id; MBTA delay только после arrival; TZ `Europe/Oslo` / `America/New_York`. Сверка с официальными ground-truth — ещё открыта.
+✅ 2026-11-29: один Processor, `Schedule:Feeds` (hsl / entur-sky / mbta) + `StartupWait` 2 min в Aspire. Lookup: HSL-дескриптор; иначе GTFS `trip_id` через `FindByGtfsTripId` (только если id **не** похож на четырёхчастный дескриптор). Schedules: **hsl 56 919**, **entur-sky 23 012**, **mbta 39 278** runs. Live Aspire: `vehicle_positions` **entur-sky 2 925** / **mbta 10 014**; `stop_events` (раннее окно) entur-sky arr/dep/pass **2/4/67**, mbta **155/152/343**. AppHost Kafka `127.0.0.1:19092`. **Сверка с GTFS timetable** (3 h, `ScheduleDeviation`, join 100 %): entur-sky arrival n=16 median −26 s / p95 abs 201 s / **100 % ≤ 5 min**; mbta arrival n=1666 median +154 s / p95 680 s / 70 % ≤ 5 min — метод и таблица в `docs/benchmarks.md` «Stage 4.2 — stop events vs GTFS timetable». **Отличия от HSL:** trip id = GTFS id; MBTA delay только после arrival; нет hsl-stop эталона; TZ `Europe/Oslo` / `America/New_York`.
 
 ### 4.3 Переключатель городов на карте (#104)
 - [ ] UI: выбор города/feed → SignalR `Subscribe` с нужным `feedId`, центровка viewport, атрибуция источника.
