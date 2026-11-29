@@ -2,15 +2,15 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-11-29 · **Этап:** 4 · следующая задача **4.2 (#103)**
+**Обновлено:** 2026-11-29 · **Этап:** 4 · следующая задача **4.3 (#104)**
 
 ## Сделано (сессия 2026-11-29)
-- **4.2 (#103) в работе:** мультифид `Schedule:Feeds`, GTFS `trip_id` lookup, schedule loads hsl 56919 / entur-sky 23012 / mbta 39278; acceptance (live enriched/stop events) ещё не закрыта.
+- **4.2 (#103) evidence:** live Aspire — `vehicle_positions` entur-sky 2925 / mbta 10014; `stop_events` mbta arr/dep/pass 155/152/343, entur-sky 2/4/67; AppHost Kafka `127.0.0.1`.
 - **4.1 (#102) влита:** `tools/fetch-gtfs-snapshots.ps1`; API — `mbta` 402/9735, `entur-sky` 434/23444; NeTEx не нужен.
 - Ранее: этап 3 закрыт; C3 p95 1.22 s.
 
 ## Следующий шаг
-1. **Дожать 4.2 (#103)** — измеренный live/replay: enriched + stop events по Bergen/Boston; затем PR.
+1. **PR #103** (ветка `feature/103-processor-bergen-boston`); затем **4.3 (#104)** переключатель городов.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — когда есть провайдер.
 
 ## Известные проблемы
@@ -19,7 +19,7 @@
 - `StopEventSink` пока не пишет `delay_sec` → CAGG on-time/avg часто нули/`null`.
 - C3 p95 &lt; 2 s **достигнута** локально (1.22 s, 2026-11-27); держать consumer groups на tip при cold start Aspire.
 - CI: `Replay.Tests` иногда SIGSEGV (exit 139) — flake, rerun; изолирован в workflow.
-- Локально `localhost:19092` может уходить в IPv6 (::1) — для Kafka предпочтителен `127.0.0.1`.
+- Aspire AppHost: Kafka advertise/bootstrap — `127.0.0.1:19092` (Windows `localhost`→`::1`); demo compose ещё с `localhost`.
 - Хук перед коммитом смотрит `$CLAUDE_PROJECT_DIR`, а не worktree.
 - До route-keyed repartitioning (ADR-0013) Processor — singleton для слипания.
 - Привязка (ADR-0011): двусторонние улицы, скачки вперёд, поезда вне маршрута.

@@ -37,7 +37,9 @@ var redpanda = builder.AddContainer("redpanda", "redpandadata/redpanda", "v26.2.
         // Same limits as on the production VPS (brief §6.10).
         "--smp", "1", "--memory", "1G",
         "--kafka-addr", "internal://0.0.0.0:9092,external://0.0.0.0:19092",
-        "--advertise-kafka-addr", "internal://redpanda:9092,external://localhost:19092")
+        // 127.0.0.1 (not localhost): on Windows localhost often resolves to ::1 while Redpanda listens on IPv4 only
+        // (docs/STATUS.md). After metadata, clients reconnect to the advertised address.
+        "--advertise-kafka-addr", "internal://redpanda:9092,external://127.0.0.1:19092")
     .WithEndpoint(name: "kafka", port: 19092, targetPort: 19092, scheme: "tcp")
     .WithHttpEndpoint(name: "admin", port: 19644, targetPort: 9644)
     .WithHttpHealthCheck("/v1/status/ready", endpointName: "admin")
@@ -45,6 +47,9 @@ var redpanda = builder.AddContainer("redpanda", "redpandadata/redpanda", "v26.2.
     // --memory 1G is Redpanda's own allocation; the container needs headroom above it.
     .WithContainerRuntimeArgs("--memory=1536m")
     .WithLifetime(ContainerLifetime.Persistent);
+
+// Host-side Kafka clients must not use localhost (IPv6 ::1); see advertise comment above.
+const string kafkaHost = "127.0.0.1:19092";
 
 // Persistent like Redpanda: persistent and session containers live on different Docker networks.
 builder.AddContainer("redpanda-console", "redpandadata/console", "v3.12.0")
@@ -61,15 +66,16 @@ builder.AddContainer("redpanda-console", "redpandadata/console", "v3.12.0")
 builder.AddProject<Projects.TransitPulse_Ingestor>("ingestor")
     .WithEnvironment("Archive__RootDirectory", Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", "..", "data", "archive")))
     .WithEnvironment("Ingestor__Mode", "full")
-    .WithEnvironment("Kafka__BootstrapServers", redpanda.GetEndpoint("kafka").Property(EndpointProperty.HostAndPort))
+    .WithEnvironment("Kafka__BootstrapServers", kafkaHost)
     .WaitFor(redpanda);
 
 builder.AddProject<Projects.TransitPulse_Processor>("processor")
     .WithReference(database)
     .WithReference(redis)
-    .WithEnvironment("Kafka__BootstrapServers", redpanda.GetEndpoint("kafka").Property(EndpointProperty.HostAndPort))
+    .WithEnvironment("Kafka__BootstrapServers", kafkaHost)
     // Local Aspire demos: new group + Latest so the map is not fed a multi-hour backlog (C3 / ADR-0018).
-    .WithEnvironment("Kafka__GroupId", "transitpulse-processor-aspire")
+    // Group id bumped when Redis checkpoint trips fall outside the loaded service-day window.
+    .WithEnvironment("Kafka__GroupId", "transitpulse-processor-aspire-103")
     .WithEnvironment("Kafka__AutoOffsetReset", "Latest")
     // Stage 4.2: one Processor loads schedules for all three cities (descriptor + GTFS trip_id lookup).
     .WithEnvironment("Schedule__Feeds__0__FeedId", "hsl")
@@ -91,8 +97,10 @@ builder.AddProject<Projects.TransitPulse_Worker>("worker")
     .WithReference(database)
     .WithReference(redis)
     .WithEnvironment("GtfsImport__SnapshotDirectory", gtfsSnapshots)
-    .WithEnvironment("Kafka__BootstrapServers", redpanda.GetEndpoint("kafka").Property(EndpointProperty.HostAndPort))
-    // Local Aspire demos: new group + Latest so Redis attrs stay fresh for C3 (ADR-0018).
+    .WithEnvironment("Kafka__BootstrapServers", kafkaHost)
+    // Local Aspire demos: new groups + Latest so Redis/Postgres stay on the tip (C3 / ADR-0018).
+    .WithEnvironment("Kafka__GroupId", "transitpulse-worker-stop-events-aspire-103")
+    .WithEnvironment("Kafka__StopEventsAutoOffsetReset", "Latest")
     .WithEnvironment("Kafka__PositionsGroupId", "transitpulse-worker-positions-aspire")
     .WithEnvironment("Kafka__PositionsAutoOffsetReset", "Latest")
     .WaitFor(database)
