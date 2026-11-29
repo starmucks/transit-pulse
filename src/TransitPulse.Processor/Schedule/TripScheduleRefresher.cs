@@ -4,18 +4,13 @@ using TransitPulse.Infrastructure.Gtfs;
 namespace TransitPulse.Processor.Schedule;
 
 /// <summary>
-/// Keeps <see cref="CurrentTripSchedule"/> up to date: today ± 1 in the feed's time zone, read again when the day or the
-/// active snapshot changes. Yesterday holds the night's trips of the previous service day, and tomorrow lets the change of
-/// day go unnoticed for up to one interval without any position falling outside the schedule.
+/// Keeps <see cref="CurrentTripSchedule"/> up to date for every configured feed: today ± 1 in that feed's time zone,
+/// read again when the day or the active snapshot changes. Yesterday holds the night's trips of the previous service day,
+/// and tomorrow lets the change of day go unnoticed for up to one interval without any position falling outside the schedule.
 /// </summary>
 /// <remarks>
 /// A failed read never stops the stream: the old schedule stays, or positions go on as "no schedule" until a read succeeds.
 /// </remarks>
-/// <param name="reader">Reads schedules from the database.</param>
-/// <param name="schedule">Receives each new schedule.</param>
-/// <param name="options">Feed, time zone and interval.</param>
-/// <param name="timeProvider">Clock for today and the interval.</param>
-/// <param name="logger">Log for loads and failures.</param>
 internal sealed partial class TripScheduleRefresher(
     TripScheduleReader reader,
     CurrentTripSchedule schedule,
@@ -24,14 +19,12 @@ internal sealed partial class TripScheduleRefresher(
     ILogger<TripScheduleRefresher> logger) : BackgroundService
 {
     private readonly TripScheduleOptions _options = options.Value;
-    private readonly TimeZoneInfo _timeZone = TimeZoneInfo.FindSystemTimeZoneById(options.Value.TimeZone);
+    private readonly FeedRefreshState[] _feeds = options.Value.ResolvedFeeds()
+        .Select(feed => new FeedRefreshState(feed.FeedId, TimeZoneInfo.FindSystemTimeZoneById(feed.TimeZone)))
+        .ToArray();
 
-    // Completed when the first read ends, whatever its outcome.
+    // Completed when the first pass over every feed ends, whatever each outcome.
     private readonly TaskCompletionSource _firstRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-    // What the current schedule was read for. Touched by one refresh at a time.
-    private int? _loadedSnapshot;
-    private DateOnly? _loadedToday;
 
     /// <inheritdoc />
     /// <remarks>
@@ -48,7 +41,7 @@ internal sealed partial class TripScheduleRefresher(
         }
         catch (TimeoutException)
         {
-            LogStillReading(_options.FeedId, _options.StartupWait);
+            LogStillReading(string.Join(", ", _feeds.Select(feed => feed.FeedId)), _options.StartupWait);
         }
     }
 
@@ -71,49 +64,57 @@ internal sealed partial class TripScheduleRefresher(
         }
     }
 
-    /// <summary>One check: reads the schedule if the day or the active snapshot changed. Failures are logged, never thrown.</summary>
-    /// <param name="cancellationToken">Stops the read; this alone ends the method with an exception.</param>
+    /// <summary>One pass: refreshes every configured feed. Failures are logged, never thrown.</summary>
+    /// <param name="cancellationToken">Stops a read; this alone ends the method with an exception.</param>
     internal async Task RefreshAsync(CancellationToken cancellationToken)
+    {
+        foreach (var feed in _feeds)
+        {
+            await RefreshFeedAsync(feed, cancellationToken);
+        }
+    }
+
+    private async Task RefreshFeedAsync(FeedRefreshState feed, CancellationToken cancellationToken)
     {
         try
         {
-            var today = Today();
-            var active = await reader.ActiveSnapshotAsync(_options.FeedId, cancellationToken);
+            var today = Today(feed.TimeZone);
+            var active = await reader.ActiveSnapshotAsync(feed.FeedId, cancellationToken);
             if (active is null)
             {
-                LogNoSnapshot(_options.FeedId);
+                LogNoSnapshot(feed.FeedId);
             }
-            else if (active != _loadedSnapshot || today != _loadedToday)
+            else if (active != feed.LoadedSnapshot || today != feed.LoadedToday)
             {
-                await LoadAsync(today, cancellationToken);
+                await LoadAsync(feed, today, cancellationToken);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // Database away, or the Worker has not created the schema yet: the next tick tries again.
-            LogFailed(ex, _options.FeedId);
+            LogFailed(ex, feed.FeedId);
         }
     }
 
-    private async Task LoadAsync(DateOnly today, CancellationToken cancellationToken)
+    private async Task LoadAsync(FeedRefreshState feed, DateOnly today, CancellationToken cancellationToken)
     {
         var start = timeProvider.GetTimestamp();
-        var loaded = await reader.ReadAsync(_options.FeedId, [today.AddDays(-1), today, today.AddDays(1)], cancellationToken);
+        var loaded = await reader.ReadAsync(feed.FeedId, [today.AddDays(-1), today, today.AddDays(1)], cancellationToken);
         if (loaded is null)
         {
-            LogNoSnapshot(_options.FeedId);
+            LogNoSnapshot(feed.FeedId);
             return;
         }
 
-        schedule.Replace(loaded.Schedule);
-        _loadedSnapshot = loaded.SnapshotId;
-        _loadedToday = today;
+        schedule.Replace(feed.FeedId, loaded.Schedule);
+        feed.LoadedSnapshot = loaded.SnapshotId;
+        feed.LoadedToday = today;
         var elapsed = timeProvider.GetElapsedTime(start);
-        LogLoaded(_options.FeedId, loaded.SnapshotId, today, loaded.Schedule.RunCount, elapsed);
+        LogLoaded(feed.FeedId, loaded.SnapshotId, today, loaded.Schedule.RunCount, elapsed);
     }
 
-    private DateOnly Today() => _options.ServiceDate
-        ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(timeProvider.GetUtcNow(), _timeZone).DateTime);
+    private DateOnly Today(TimeZoneInfo timeZone) => _options.ServiceDate
+        ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(timeProvider.GetUtcNow(), timeZone).DateTime);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Schedule of {Feed}: snapshot {Snapshot}, {Today} ± 1 day, {Runs} runs, read in {Elapsed}")]
     private partial void LogLoaded(string feed, int snapshot, DateOnly today, int runs, TimeSpan elapsed);
@@ -126,4 +127,12 @@ internal sealed partial class TripScheduleRefresher(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not read the schedule of {Feed}; will try again")]
     private partial void LogFailed(Exception exception, string feed);
+
+    private sealed class FeedRefreshState(string feedId, TimeZoneInfo timeZone)
+    {
+        public string FeedId { get; } = feedId;
+        public TimeZoneInfo TimeZone { get; } = timeZone;
+        public int? LoadedSnapshot { get; set; }
+        public DateOnly? LoadedToday { get; set; }
+    }
 }

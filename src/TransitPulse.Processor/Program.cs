@@ -25,8 +25,19 @@ builder.Services.AddOptions<ProcessorKafkaOptions>()
     .ValidateOnStart();
 builder.Services.AddOptions<TripScheduleOptions>()
     .BindConfiguration(TripScheduleOptions.SectionName)
-    .Validate(o => !string.IsNullOrWhiteSpace(o.FeedId), "Schedule:FeedId is required.")
-    .Validate(o => o.TimeZone is not null && TimeZoneInfo.TryFindSystemTimeZoneById(o.TimeZone, out _), "Schedule:TimeZone is not a known time zone id.")
+    .Validate(
+        o =>
+        {
+            var feeds = o.ResolvedFeeds();
+            return feeds.Count > 0
+                && feeds.All(feed => !string.IsNullOrWhiteSpace(feed.FeedId))
+                && feeds.Select(feed => feed.FeedId).Distinct(StringComparer.Ordinal).Count() == feeds.Count;
+        },
+        "Schedule needs at least one feed with a unique FeedId (Schedule:Feeds or Schedule:FeedId).")
+    .Validate(
+        o => o.ResolvedFeeds().All(feed =>
+            !string.IsNullOrWhiteSpace(feed.TimeZone) && TimeZoneInfo.TryFindSystemTimeZoneById(feed.TimeZone, out _)),
+        "Schedule:TimeZone / Schedule:Feeds:TimeZone must be a known time zone id.")
     .Validate(o => o.RefreshInterval > TimeSpan.Zero, "Schedule:RefreshInterval must be positive.")
     .Validate(o => o.StartupWait >= TimeSpan.Zero, "Schedule:StartupWait must not be negative.")
     .ValidateOnStart();
@@ -34,7 +45,8 @@ builder.Services.AddSingleton(provider => new TripScheduleReader(provider.GetReq
 builder.Services.AddSingleton(provider =>
 {
     var options = provider.GetRequiredService<IOptions<TripScheduleOptions>>().Value;
-    return new CurrentTripSchedule(options.FeedId, TimeZoneInfo.FindSystemTimeZoneById(options.TimeZone));
+    return new CurrentTripSchedule(options.ResolvedFeeds()
+        .Select(feed => (feed.FeedId, TimeZoneInfo.FindSystemTimeZoneById(feed.TimeZone))));
 });
 builder.Services.AddSingleton<ICheckpointBlobStore, RedisCheckpointBlobStore>();
 builder.Services.AddSingleton<IProcessorCheckpointStore, ProcessorCheckpointStore>();

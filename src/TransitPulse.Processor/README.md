@@ -18,9 +18,12 @@
   thread and use `Interlocked`/`Volatile`.
 - **No network call per message** in the loop. `GetWatermarkOffsets` reads the client's cache; `QueryWatermarkOffsets` would
   wait for the broker.
-- **The stream never waits for the schedule.** `TripScheduleRefresher` builds a new `TripSchedule` off the loop and swaps it in
-  whole; a failed read leaves the old one, or `no_schedule`. Never query Postgres from the loop, and never fail the loop over
-  a schedule. The one wait is at start, bounded by `Schedule:StartupWait`; a longer first read finishes in the background.
+- **The stream never waits for the schedule.** `TripScheduleRefresher` builds a new `TripSchedule` per configured feed off the
+  loop and swaps it in whole; a failed read leaves the old one, or `no_schedule`. Never query Postgres from the loop, and never
+  fail the loop over a schedule. The one wait is at start, bounded by `Schedule:StartupWait`; a longer first read finishes in
+  the background. Aspire loads `hsl`, `entur-sky` and `mbta` (see `Schedule:Feeds`); demo compose may still use a single
+  `Schedule:FeedId`. Lookup is format-based: HSL descriptors via `TripSchedule.Find`, GTFS `trip_id` (MBTA/Entur) via
+  `FindByGtfsTripId` when the id is not an HSL-style four-field descriptor (`LooksLikeHslDescriptor`).
 - **Group by line through the found trip,** not by `VehiclePosition.RouteId`: HFP sends route variants and codes of trams not
   in service there (`docs/benchmarks.md`, "Trip lookup").
 - **`positions.enriched` keeps the normalized source position intact.** Its top-level delay prefers the source value and

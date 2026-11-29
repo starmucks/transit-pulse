@@ -44,12 +44,6 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
     }
 
     internal static PartitionState Restore(PartitionStateSnapshot snapshot, CurrentTripSchedule schedule)
-        => Restore(snapshot, schedule, schedule.ReadCurrent());
-
-    internal static PartitionState Restore(
-        PartitionStateSnapshot snapshot,
-        CurrentTripSchedule schedule,
-        TripSchedule? currentSchedule)
     {
         ArgumentNullException.ThrowIfNull(schedule);
         if (snapshot.Vehicles is null
@@ -66,13 +60,22 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
         foreach (var vehicle in snapshot.Vehicles)
         {
             if (string.IsNullOrWhiteSpace(vehicle.Key)
-                || !state._vehicles.TryAdd(vehicle.Key, VehicleState.Restore(vehicle.State, currentSchedule)))
+                || FeedIdOf(vehicle.Key) is not { } feedId
+                || !state._vehicles.TryAdd(
+                    vehicle.Key,
+                    VehicleState.Restore(vehicle.State, schedule.ReadCurrent(feedId))))
             {
                 throw new ArgumentException("The partition snapshot contains an invalid or duplicate vehicle key.", nameof(snapshot));
             }
         }
 
         return state;
+    }
+
+    private static string? FeedIdOf(string vehicleKey)
+    {
+        var slash = vehicleKey.IndexOf('/');
+        return slash > 0 ? vehicleKey[..slash] : null;
     }
 
     /// <summary>Judges one message and moves the partition past it, whatever the verdict.</summary>
@@ -145,7 +148,7 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
             _stopEvents.Add(VehicleStopEvent.From(position, trip, found));
             if (found.Kind == StopEventKind.Arrival)
             {
-                delay = ObserveDelay(vehicle, trip, found);
+                delay = ObserveDelay(vehicle, trip, found, position.FeedId);
             }
         }
 
@@ -166,7 +169,7 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
         return new ProcessedMessage(MessageVerdict.Accepted, resolution, route, enriched, delay, trip);
     }
 
-    private DelayCheck ObserveDelay(VehicleState vehicle, ScheduledTrip trip, StopEvent arrival)
+    private DelayCheck ObserveDelay(VehicleState vehicle, ScheduledTrip trip, StopEvent arrival, string feedId)
     {
         if (trip.Timetable is not { } timetable
             || !timetable.TryFind(arrival.Stop.Sequence, out var call)
@@ -175,7 +178,8 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
             return new DelayCheck(DelayCheckResult.NoScheduledArrival);
         }
 
-        var calculated = ScheduleDeviation.InSeconds(trip.ServiceDate, scheduled, arrival.At, schedule.TimeZone);
+        var calculated = ScheduleDeviation.InSeconds(
+            trip.ServiceDate, scheduled, arrival.At, schedule.TimeZoneFor(feedId));
         vehicle.ObservedDelaySec = calculated;
         return vehicle.DetectorPositionAt == arrival.At && vehicle.DetectorDelaySec is { } source
             ? new DelayCheck(DelayCheckResult.Compared, calculated, source)

@@ -3,8 +3,9 @@ using System.Globalization;
 namespace TransitPulse.Domain;
 
 /// <summary>
-/// The scheduled runs of a few service days, looked up by the HSL trip descriptor
-/// <c>{route}/{direction_id}/{yyyyMMdd}/{HH:mm:ss}</c> that the Ingestor builds, because HFP carries no GTFS <c>trip_id</c>.
+/// The scheduled runs of a few service days. Positions are looked up either by the HSL trip descriptor
+/// <c>{route}/{direction_id}/{yyyyMMdd}/{HH:mm:ss}</c> (HFP has no GTFS <c>trip_id</c>) or by the GTFS <c>trip_id</c>
+/// itself (MBTA, Entur and similar feeds).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -111,6 +112,41 @@ public sealed class TripSchedule
         return TripResolution.Found;
     }
 
+    /// <summary>
+    /// Finds the run by GTFS <c>trip_id</c> on the preferred service day, then the day before and after among the days
+    /// this schedule holds (feeds that send a real trip id have no HSL-style descriptor).
+    /// </summary>
+    /// <param name="tripId">GTFS <c>trip_id</c> from the position.</param>
+    /// <param name="preferredServiceDate">Local calendar day of the observation in the feed's time zone.</param>
+    /// <param name="trip">The run when the result is <see cref="TripResolution.Found"/>, otherwise <see langword="null"/>.</param>
+    /// <returns>Whether a single run was found, or why not.</returns>
+    public TripResolution FindByGtfsTripId(string tripId, DateOnly preferredServiceDate, out ScheduledTrip? trip)
+    {
+        trip = null;
+        if (string.IsNullOrWhiteSpace(tripId))
+        {
+            return TripResolution.NoDescriptor;
+        }
+
+        // Preferred day first, then neighbours: MBTA/Entur rarely send start_date on the position, so ObservedAt's local
+        // date is the best guess; night trips may still belong to yesterday's service day.
+        if (TryFindByIdentity(tripId, preferredServiceDate, out trip)
+            || TryFindByIdentity(tripId, preferredServiceDate.AddDays(-1), out trip)
+            || TryFindByIdentity(tripId, preferredServiceDate.AddDays(1), out trip))
+        {
+            return TripResolution.Found;
+        }
+
+        if (!_serviceDays.Contains(preferredServiceDate.DayNumber)
+            && !_serviceDays.Contains(preferredServiceDate.AddDays(-1).DayNumber)
+            && !_serviceDays.Contains(preferredServiceDate.AddDays(1).DayNumber))
+        {
+            return TripResolution.DayNotLoaded;
+        }
+
+        return TripResolution.NoDeparture;
+    }
+
     internal bool TryFindByIdentity(string tripId, DateOnly serviceDate, out ScheduledTrip? trip)
     {
         var (low, high) = (0, _trips.Length - 1);
@@ -171,6 +207,23 @@ public sealed class TripSchedule
     {
         var separator = tripId.IndexOf('_', StringComparison.Ordinal);
         return separator > 0 ? tripId.AsSpan(0, separator) : default;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="tripId"/> has the four slash-separated fields of an HSL trip descriptor, even if a field
+    /// is invalid. Used so a broken HSL id stays <see cref="TripResolution.Malformed"/> instead of being treated as a
+    /// GTFS <c>trip_id</c>.
+    /// </summary>
+    /// <param name="tripId">Position trip id.</param>
+    public static bool LooksLikeHslDescriptor(string? tripId)
+    {
+        if (tripId is null)
+        {
+            return false;
+        }
+
+        Span<Range> parts = stackalloc Range[5];
+        return tripId.AsSpan().Split(parts, '/') == 4;
     }
 
     private static bool TryParse(

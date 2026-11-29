@@ -70,15 +70,17 @@ internal static class ProcessorCheckpoint
             throw new ArgumentException($"Unsupported or incomplete Processor checkpoint version {snapshot.Version}.", nameof(snapshot));
         }
 
-        var currentSchedule = schedule.ReadCurrent();
-        var bunching = BunchingEventTimeBuffer.Restore(snapshot.Bunching, currentSchedule, schedule.TimeZone);
+        var bunching = BunchingEventTimeBuffer.Restore(
+            snapshot.Bunching,
+            schedule.ReadCurrent,
+            schedule.TimeZoneFor);
         var partitions = new Dictionary<int, PartitionState>(snapshot.Partitions.Length);
         var partitionSnapshots = new Dictionary<int, PartitionStateSnapshot>(snapshot.Partitions.Length);
         foreach (var saved in snapshot.Partitions)
         {
             if (saved.Partition < 0
                 || !partitionSnapshots.TryAdd(saved.Partition, saved.State)
-                || !partitions.TryAdd(saved.Partition, PartitionState.Restore(saved.State, schedule, currentSchedule)))
+                || !partitions.TryAdd(saved.Partition, PartitionState.Restore(saved.State, schedule)))
             {
                 throw new ArgumentException("The Processor checkpoint contains an invalid or duplicate partition.", nameof(snapshot));
             }

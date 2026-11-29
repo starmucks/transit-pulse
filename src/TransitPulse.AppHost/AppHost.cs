@@ -71,6 +71,15 @@ builder.AddProject<Projects.TransitPulse_Processor>("processor")
     // Local Aspire demos: new group + Latest so the map is not fed a multi-hour backlog (C3 / ADR-0018).
     .WithEnvironment("Kafka__GroupId", "transitpulse-processor-aspire")
     .WithEnvironment("Kafka__AutoOffsetReset", "Latest")
+    // Stage 4.2: one Processor loads schedules for all three cities (descriptor + GTFS trip_id lookup).
+    .WithEnvironment("Schedule__Feeds__0__FeedId", "hsl")
+    .WithEnvironment("Schedule__Feeds__0__TimeZone", "Europe/Helsinki")
+    .WithEnvironment("Schedule__Feeds__1__FeedId", "entur-sky")
+    .WithEnvironment("Schedule__Feeds__1__TimeZone", "Europe/Oslo")
+    .WithEnvironment("Schedule__Feeds__2__FeedId", "mbta")
+    .WithEnvironment("Schedule__Feeds__2__TimeZone", "America/New_York")
+    // Three city schedules exceed the default 30 s first-read wait on a cold Postgres.
+    .WithEnvironment("Schedule__StartupWait", "00:02:00")
     .WaitFor(redpanda)
     .WaitFor(database)
     .WaitFor(redis);

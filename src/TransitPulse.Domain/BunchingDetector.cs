@@ -26,7 +26,7 @@ public sealed class BunchingDetector
     private static readonly TimeSpan _freshness = TimeSpan.FromSeconds(PositionFreshnessSeconds);
     private static readonly TimeSpan _sweepInterval = TimeSpan.FromSeconds(ConfirmationSeconds);
 
-    private readonly TimeZoneInfo _timeZone;
+    private readonly Func<string, TimeZoneInfo> _timeZoneFor;
     private readonly Dictionary<LineKey, LineState> _lines = [];
     private readonly Dictionary<VehicleKey, LineKey> _lineOfVehicle = [];
     private readonly ConditionalWeakTable<StopTimetable, TimelineHolder> _timelines = new();
@@ -37,11 +37,18 @@ public sealed class BunchingDetector
     private DateTimeOffset _latestAt;
     private DateTimeOffset _lastSweepAt;
 
-    /// <summary>Creates a detector for one schedule feed.</summary>
+    /// <summary>Creates a detector that uses one time zone for every feed (single-feed hosts and tests).</summary>
     /// <param name="timeZone">The schedule feed's local time zone.</param>
     public BunchingDetector(TimeZoneInfo timeZone)
+        : this(_ => timeZone ?? throw new ArgumentNullException(nameof(timeZone)))
     {
-        _timeZone = timeZone ?? throw new ArgumentNullException(nameof(timeZone));
+    }
+
+    /// <summary>Creates a detector that resolves each feed's local time zone (multi-feed Processor).</summary>
+    /// <param name="timeZoneFor">Maps a position's feed id to that feed's schedule time zone.</param>
+    public BunchingDetector(Func<string, TimeZoneInfo> timeZoneFor)
+    {
+        _timeZoneFor = timeZoneFor ?? throw new ArgumentNullException(nameof(timeZoneFor));
     }
 
     internal BunchingDetectorSnapshot Capture()
@@ -104,9 +111,16 @@ public sealed class BunchingDetector
     internal static BunchingDetector Restore(
         BunchingDetectorSnapshot snapshot,
         TripSchedule? schedule,
-        TimeZoneInfo timeZone)
+        TimeZoneInfo timeZone) =>
+        Restore(snapshot, _ => schedule, _ => timeZone ?? throw new ArgumentNullException(nameof(timeZone)));
+
+    internal static BunchingDetector Restore(
+        BunchingDetectorSnapshot snapshot,
+        Func<string, TripSchedule?> scheduleFor,
+        Func<string, TimeZoneInfo> timeZoneFor)
     {
-        ArgumentNullException.ThrowIfNull(timeZone);
+        ArgumentNullException.ThrowIfNull(scheduleFor);
+        ArgumentNullException.ThrowIfNull(timeZoneFor);
         if (snapshot.Lines is null
             || !ValidTime(snapshot.LatestAt, allowDefault: snapshot.Lines.Length == 0)
             || !ValidTime(snapshot.LastSweepAt, allowDefault: true)
@@ -115,7 +129,7 @@ public sealed class BunchingDetector
             throw InvalidSnapshot();
         }
 
-        var detector = new BunchingDetector(timeZone)
+        var detector = new BunchingDetector(timeZoneFor)
         {
             _latestAt = snapshot.LatestAt,
             _lastSweepAt = snapshot.LastSweepAt,
@@ -132,6 +146,7 @@ public sealed class BunchingDetector
                 throw InvalidSnapshot();
             }
 
+            var schedule = scheduleFor(savedLine.FeedId);
             var patternTrip = Rebind(schedule, savedLine.PatternTripId, savedLine.PatternServiceDate);
             var pattern = RequireLine(patternTrip, savedLine, pattern: null, requireTimetable: false).Stops!;
             var lineKey = new LineKey(savedLine.FeedId, savedLine.RouteId, savedLine.DirectionId, pattern);
@@ -374,8 +389,8 @@ public sealed class BunchingDetector
         }
 
         var actual = followerThere - followerHere;
-        var scheduled = (ServiceDayStart(follower.Trip.ServiceDate).AddSeconds(followerHere)
-            - ServiceDayStart(leader.Trip.ServiceDate).AddSeconds(leaderHere)).TotalSeconds;
+        var scheduled = (ServiceDayStart(follower.Position.FeedId, follower.Trip.ServiceDate).AddSeconds(followerHere)
+            - ServiceDayStart(leader.Position.FeedId, leader.Trip.ServiceDate).AddSeconds(leaderHere)).TotalSeconds;
         if (scheduled <= 0)
         {
             return false;
@@ -397,10 +412,10 @@ public sealed class BunchingDetector
             observation.Timetable,
             _ => new TimelineHolder(Timeline.Build(observation.Trip.Stops!, observation.Timetable))).Timeline;
 
-    private DateTimeOffset ServiceDayStart(DateOnly date)
+    private DateTimeOffset ServiceDayStart(string feedId, DateOnly date)
     {
         var localNoon = DateTime.SpecifyKind(date.ToDateTime(new TimeOnly(12, 0)), DateTimeKind.Unspecified);
-        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(localNoon, _timeZone)).AddHours(-12);
+        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(localNoon, _timeZoneFor(feedId))).AddHours(-12);
     }
 
     private void SweepIfDue()

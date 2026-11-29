@@ -5,11 +5,12 @@
 **Обновлено:** 2026-11-29 · **Этап:** 4 · следующая задача **4.2 (#103)**
 
 ## Сделано (сессия 2026-11-29)
-- **4.1 (#102):** `tools/fetch-gtfs-snapshots.ps1`; Aspire API — `mbta` 402/9735, `entur-sky` 434/23444 routes/stops; NeTEx не нужен.
-- Ранее: этап 3 закрыт; этап 4 открыт (#102–#106); C3 p95 1.22 s.
+- **4.2 (#103) в работе:** мультифид `Schedule:Feeds`, GTFS `trip_id` lookup, schedule loads hsl 56919 / entur-sky 23012 / mbta 39278; acceptance (live enriched/stop events) ещё не закрыта.
+- **4.1 (#102) влита:** `tools/fetch-gtfs-snapshots.ps1`; API — `mbta` 402/9735, `entur-sky` 434/23444; NeTEx не нужен.
+- Ранее: этап 3 закрыт; C3 p95 1.22 s.
 
 ## Следующий шаг
-1. **4.2 (#103)** — Processor schedule/delay/stop events для Bergen и Boston.
+1. **Дожать 4.2 (#103)** — измеренный live/replay: enriched + stop events по Bergen/Boston; затем PR.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — когда есть провайдер.
 
 ## Известные проблемы

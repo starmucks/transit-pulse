@@ -194,6 +194,48 @@ public sealed class TripScheduleRefresherTests(PostgresFixture postgres) : IClas
         Assert.DoesNotContain(_log.Collector.GetSnapshot(), record => record.Message.StartsWith("Could not read", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Multi_feed_options_load_each_feed_into_its_slot()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var zip = GtfsZips.Tram9(Path.Combine(_directory, "multi.zip"), files => files["calendar.txt"] = Wednesday);
+        await new GtfsImporter(database).ImportAsync("hsl", zip, Ct);
+        await new GtfsImporter(database).ImportAsync("mbta", zip, Ct);
+
+        var schedule = new CurrentTripSchedule(
+        [
+            ("hsl", TimeZoneInfo.Utc),
+            ("mbta", TimeZoneInfo.Utc),
+        ]);
+        var options = new TripScheduleOptions
+        {
+            Feeds =
+            [
+                new TripScheduleFeedOptions { FeedId = "hsl", TimeZone = "UTC" },
+                new TripScheduleFeedOptions { FeedId = "mbta", TimeZone = "UTC" },
+            ],
+        };
+        using var refresher = new TripScheduleRefresher(
+            new TripScheduleReader(database), schedule, Options.Create(options), _clock, _log);
+
+        await refresher.RefreshAsync(Ct);
+
+        Assert.NotNull(schedule.ReadCurrent("hsl"));
+        Assert.NotNull(schedule.ReadCurrent("mbta"));
+        Assert.Equal(
+            TripResolution.Found,
+            schedule.Resolve(
+                new VehiclePosition("hsl", "40/415", TramOnWednesday, "1009", 60.2, 24.9, null, null, null, null, _clock.GetUtcNow()),
+                out _));
+        Assert.Equal(
+            TripResolution.Found,
+            schedule.Resolve(
+                new VehiclePosition("mbta", "y1", TramOnWednesday, "1009", 60.2, 24.9, null, null, null, null, _clock.GetUtcNow()),
+                out _));
+        Assert.Equal(2, _log.Collector.GetSnapshot().Count(record => record.Message.StartsWith("Schedule of ", StringComparison.Ordinal)));
+    }
+
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
     // The read runs in the background on real database time, not on the fake clock.

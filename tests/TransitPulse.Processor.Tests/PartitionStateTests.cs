@@ -173,6 +173,89 @@ public sealed class PartitionStateTests
     }
 
     [Fact]
+    public void Gtfs_trip_id_of_a_configured_feed_is_resolved_by_identity()
+    {
+        DateOnly day = new(2026, 11, 5);
+        var run = new ScheduledTrip("SKY:ServiceJourney:6_1234", "300", 0, 12 * 3600, day);
+        var schedule = new CurrentTripSchedule("entur-sky", TimeZoneInfo.Utc);
+        schedule.Replace(new TripSchedule([day], [run]));
+
+        var result = new PartitionState(schedule).Process(
+            0, "entur-sky/1", OnTrip("entur-sky", "SKY:ServiceJourney:6_1234"));
+
+        Assert.Equal(TripResolution.Found, result.Trip);
+        Assert.Equal("SKY:ServiceJourney:6_1234", result.Run!.TripId);
+        Assert.Equal("SKY:ServiceJourney:6_1234", result.Position!.Schedule!.TripId);
+    }
+
+    [Fact]
+    public void Broken_hsl_descriptor_stays_malformed_and_is_not_a_gtfs_trip_id()
+    {
+        DateOnly day = new(2026, 11, 5);
+        // A GTFS trip_id that equals a broken descriptor must not be found via the identity fallback.
+        var run = new ScheduledTrip("1009/0/20261105/xx:yy:zz", "1009", 0, 14 * 3600, day);
+        var schedule = new CurrentTripSchedule("hsl", TimeZoneInfo.Utc);
+        schedule.Replace(new TripSchedule([day], [run]));
+
+        var result = new PartitionState(schedule).Process(
+            0, Vehicle, OnTrip("hsl", "1009/0/20261105/xx:yy:zz"));
+
+        Assert.Equal(TripResolution.Malformed, result.Trip);
+        Assert.Null(result.Run);
+        Assert.Null(result.Position!.Schedule);
+    }
+
+    [Fact]
+    public void Multi_feed_schedule_resolves_each_feed_and_restores_per_feed_slots()
+    {
+        DateOnly day = new(2026, 11, 5);
+        var entur = new ScheduledTrip("SKY:ServiceJourney:1", "300", 0, 12 * 3600, day);
+        var mbta = new ScheduledTrip("6123456789", "Red", 1, 13 * 3600, day);
+        var schedule = new CurrentTripSchedule(
+        [
+            ("entur-sky", TimeZoneInfo.Utc),
+            ("mbta", TimeZoneInfo.Utc),
+        ]);
+        schedule.Replace("entur-sky", new TripSchedule([day], [entur]));
+        schedule.Replace("mbta", new TripSchedule([day], [mbta]));
+
+        var state = new PartitionState(schedule);
+        var sky = state.Process(0, "entur-sky/1", OnTrip("entur-sky", "SKY:ServiceJourney:1"));
+        var boston = state.Process(1, "mbta/y1", OnTrip("mbta", "6123456789", seconds: 1));
+
+        Assert.Equal(TripResolution.Found, sky.Trip);
+        Assert.Equal(TripResolution.Found, boston.Trip);
+
+        var restored = PartitionState.Restore(state.Capture(), schedule);
+        Assert.Equal(2, restored.Capture().Vehicles.Length);
+        Assert.NotNull(schedule.ReadCurrent("entur-sky"));
+        Assert.NotNull(schedule.ReadCurrent("mbta"));
+    }
+
+    [Fact]
+    public void Gtfs_trip_id_arrival_writes_a_stop_event_and_schedule_delay()
+    {
+        // MBTA has no source DelaySec; after an arrival the enriched delay is calculated from the timetable.
+        DateOnly day = new(2026, 11, 5);
+        var line = new RouteShape([60.1, 60.3], [24.9, 24.9]);
+        var stops = new StopPattern(line, [new StopPoint("70061", 1, 60.2, 24.9)]);
+        var timetable = new StopTimetable([new ScheduledStopTime(1, 12 * 3600, 12 * 3600)]);
+        var run = new ScheduledTrip("6123456789", "Red", 0, 12 * 3600, day, line, stops, timetable);
+        var schedule = new CurrentTripSchedule("mbta", TimeZoneInfo.Utc);
+        schedule.Replace(new TripSchedule([day], [run]));
+        var state = new PartitionState(schedule);
+
+        state.Process(0, "mbta/y1890", OnTrip("mbta", "6123456789", 0, 60.1995));
+        state.Process(1, "mbta/y1890", OnTrip("mbta", "6123456789", 5, 60.19985));
+        var arrived = state.Process(2, "mbta/y1890", OnTrip("mbta", "6123456789", 6, 60.19985));
+
+        Assert.Equal(TripResolution.Found, arrived.Trip);
+        Assert.Equal(new DelayCheck(DelayCheckResult.NoSourceDelay, CalculatedSec: 5), arrived.Delay);
+        Assert.Equal(5, arrived.Position!.DelaySec);
+        Assert.Contains(state.StopEvents, e => e.Kind == StopEventKind.Arrival && e.FeedId == "mbta");
+    }
+
+    [Fact]
     public void Dropped_position_makes_no_lookup()
     {
         var schedule = new CurrentTripSchedule("hsl", TimeZoneInfo.Utc);

@@ -23,8 +23,13 @@ internal sealed class BunchingEventTimeBuffer
     private DateTimeOffset _processedThrough;
 
     public BunchingEventTimeBuffer(TimeZoneInfo timeZone)
+        : this(_ => timeZone ?? throw new ArgumentNullException(nameof(timeZone)))
     {
-        _detector = new BunchingDetector(timeZone);
+    }
+
+    public BunchingEventTimeBuffer(Func<string, TimeZoneInfo> timeZoneFor)
+    {
+        _detector = new BunchingDetector(timeZoneFor);
     }
 
     private BunchingEventTimeBuffer(BunchingDetector detector)
@@ -86,9 +91,16 @@ internal sealed class BunchingEventTimeBuffer
     internal static BunchingEventTimeBuffer Restore(
         BunchingEventTimeBufferSnapshot snapshot,
         TripSchedule? schedule,
-        TimeZoneInfo timeZone)
+        TimeZoneInfo timeZone) =>
+        Restore(snapshot, feedId => schedule, _ => timeZone ?? throw new ArgumentNullException(nameof(timeZone)));
+
+    internal static BunchingEventTimeBuffer Restore(
+        BunchingEventTimeBufferSnapshot snapshot,
+        Func<string, TripSchedule?> scheduleFor,
+        Func<string, TimeZoneInfo> timeZoneFor)
     {
-        ArgumentNullException.ThrowIfNull(timeZone);
+        ArgumentNullException.ThrowIfNull(scheduleFor);
+        ArgumentNullException.ThrowIfNull(timeZoneFor);
         if (snapshot.Partitions is null
             || snapshot.Pending is null
             || snapshot.NextGeneration < 0
@@ -98,7 +110,7 @@ internal sealed class BunchingEventTimeBuffer
             throw InvalidSnapshot();
         }
 
-        var detector = BunchingDetector.Restore(snapshot.Detector, schedule, timeZone);
+        var detector = BunchingDetector.Restore(snapshot.Detector, scheduleFor, timeZoneFor);
         var buffer = new BunchingEventTimeBuffer(detector)
         {
             _nextGeneration = snapshot.NextGeneration,
@@ -139,6 +151,7 @@ internal sealed class BunchingEventTimeBuffer
                 throw InvalidSnapshot();
             }
 
+            var schedule = scheduleFor(saved.Position.FeedId);
             var trip = schedule is not null && schedule.TryFindByIdentity(saved.TripId, saved.ServiceDate, out var found)
                 ? found!
                 : throw new InvalidOperationException($"Trip {saved.TripId} on {saved.ServiceDate} is absent from the current schedule.");
