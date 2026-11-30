@@ -490,13 +490,14 @@ body,
     padding: 0.7rem 0.85rem;
   }
 
+  /* Stack above the delay legend so the two do not overlap. */
   .city-punctuality {
     top: auto;
     right: 0.75rem;
     left: 0.75rem;
-    bottom: 2.6rem;
+    bottom: 7.25rem;
     width: auto;
-    max-height: min(36vh, 16rem);
+    max-height: min(32vh, 14rem);
     overflow: auto;
   }
 

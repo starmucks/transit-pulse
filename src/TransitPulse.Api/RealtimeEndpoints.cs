@@ -2,7 +2,7 @@ using TransitPulse.Infrastructure.StopEvents;
 
 namespace TransitPulse.Api;
 
-/// <summary>REST for observed stop events and route punctuality (stage 3.4 demo contract).</summary>
+/// <summary>REST for observed stop events and route/feed punctuality (stages 3.4 and 4.4).</summary>
 public static class RealtimeEndpoints
 {
     private static readonly TimeSpan _defaultLookback = TimeSpan.FromMinutes(60);

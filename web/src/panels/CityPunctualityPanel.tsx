@@ -8,6 +8,19 @@ type CityPunctualityPanelProps = {
   feedId: string
 }
 
+type FeedRow = {
+  data?: FeedPunctualityDto
+  pending: boolean
+  error: boolean
+}
+
+function cell(row: FeedRow | undefined, render: (data: FeedPunctualityDto) => string): string {
+  if (!row || row.pending || row.error || !row.data) {
+    return '—'
+  }
+  return render(row.data)
+}
+
 /**
  * Selected-city punctuality for the UTC day plus a three-city comparison
  * (stage 4.4). Numbers come only from GET …/feeds/{feed}/punctuality.
@@ -21,7 +34,7 @@ export function CityPunctualityPanel({ feedId }: CityPunctualityPanelProps) {
     })),
   })
 
-  const byFeed = new Map<string, { data?: FeedPunctualityDto; pending: boolean; error: boolean }>()
+  const byFeed = new Map<string, FeedRow>()
   CITIES.forEach((city, index) => {
     const query = queries[index]!
     byFeed.set(city.feedId, {
@@ -39,12 +52,15 @@ export function CityPunctualityPanel({ feedId }: CityPunctualityPanelProps) {
     <aside className="city-punctuality" aria-label="City punctuality">
       <p className="map-legend-title">Punctuality · UTC day{day ? ` ${day}` : ''}</p>
 
-      <section className="city-punctuality-selected" aria-label={`${selectedCity.label} today`}>
+      <section
+        className="city-punctuality-selected"
+        aria-label={`${selectedCity.label} for the UTC day`}
+      >
         <p className="city-punctuality-city">{selectedCity.label}</p>
         {selected?.pending ? (
           <p className="city-punctuality-state">Loading…</p>
         ) : selected?.error ? (
-          <p className="city-punctuality-state is-error">Failed to load</p>
+          <p className="city-punctuality-state is-error">Punctuality unavailable for this feed</p>
         ) : (
           <dl className="punctuality-grid city-punctuality-grid">
             <div>
@@ -54,7 +70,11 @@ export function CityPunctualityPanel({ feedId }: CityPunctualityPanelProps) {
             <div>
               <dt>On time</dt>
               <dd>
-                {formatOnTimeShare(selected?.data?.onTimeArrivals ?? 0, selected?.data?.arrivals ?? 0)}
+                {formatOnTimeShare(
+                  selected?.data?.onTimeArrivals ?? 0,
+                  selected?.data?.arrivals ?? 0,
+                  selected?.data?.avgArrivalDelaySec ?? null,
+                )}
               </dd>
             </div>
             <div>
@@ -82,19 +102,13 @@ export function CityPunctualityPanel({ feedId }: CityPunctualityPanelProps) {
             return (
               <tr key={city.feedId} className={selectedRow ? 'is-selected' : undefined}>
                 <th scope="row">{city.label}</th>
+                <td>{cell(row, (data) => String(data.arrivals))}</td>
                 <td>
-                  {row?.pending ? '…' : row?.error ? '—' : (row?.data?.arrivals ?? 0)}
+                  {cell(row, (data) =>
+                    formatOnTimeShare(data.onTimeArrivals, data.arrivals, data.avgArrivalDelaySec),
+                  )}
                 </td>
-                <td>
-                  {row?.pending || row?.error
-                    ? '—'
-                    : formatOnTimeShare(row?.data?.onTimeArrivals ?? 0, row?.data?.arrivals ?? 0)}
-                </td>
-                <td>
-                  {row?.pending || row?.error
-                    ? '—'
-                    : formatAvgDelay(row?.data?.avgArrivalDelaySec ?? null)}
-                </td>
+                <td>{cell(row, (data) => formatAvgDelay(data.avgArrivalDelaySec))}</td>
               </tr>
             )
           })}

@@ -74,7 +74,13 @@ export function RoutePanel({ feedId, routeId, vehicleCount, onClose }: RoutePane
             </div>
             <div>
               <dt>On time</dt>
-              <dd>{formatOnTimeShare(summary.onTimeArrivals, summary.arrivals)}</dd>
+              <dd>
+                {formatOnTimeShare(
+                  summary.onTimeArrivals,
+                  summary.arrivals,
+                  summary.avgArrivalDelaySec,
+                )}
+              </dd>
             </div>
             <div>
               <dt>Avg delay</dt>
