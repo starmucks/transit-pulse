@@ -83,3 +83,18 @@ Short notes per stage or week: what was done, what was learned about the system,
 **Decisions (2026-11-25)**
 - [ADR-0016](adr/0016-run-the-public-demo-on-demand-with-archive-replay.md): end always-on archive VPS after the paid period; public demo is a pay-per-use compose session with **archive replay by default** (live feeds optional); full Parquet history and ML stay on the PC; C8 does not require 24/7 uptime.
 - Collector incident 25.11 ~06Z onward (same hoster network class as 22.11) excluded from C5; pull brought the PC archive up through 25.11 18Z.
+
+## Stage 4 — All three cities (2026-11-27 … 2026-11-30)
+
+**Done**
+- Bergen and Boston GTFS through the same Worker importer (#111); Processor multi-feed schedules and live enriched / stop events (#113); city switcher on the map (#114); feed punctuality + three-city comparison (#116). Optional fourth city (#106) deferred to Stage 5.
+- Timetable contract for Bergen/Boston stop events in [benchmarks.md](benchmarks.md) (stage 4.2). Draft release notes [releases/v0.4.md](releases/v0.4.md).
+
+**Learned**
+- Outside HSL, trip identity is the GTFS `trip_id`; descriptor parsing must not swallow those ids. MBTA delay still appears only after an observed arrival against the schedule.
+- Polled feeds (Entur 30 s, MBTA 15 s) look “slow” on the map next to HSL MQTT — product expectation, not a map bug.
+- City-day on-time % is meaningless while `StopEventSink` leaves `delay_sec` null; show `—` instead of a fake 0%.
+
+**Problems**
+- Continuous aggregate for the current UTC day can lag until an explicit refresh in local Aspire.
+- Covering boxes for route-only Subscribe are feed-specific constants; still no route-keyed repartitioning (ADR-0013).

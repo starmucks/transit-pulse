@@ -4,17 +4,17 @@ Real-time public transport monitoring on open data from Helsinki (HSL), Bergen (
 
 ## Status
 
-Early development. Stages 1–3 are done locally: live data from the three cities has been collected since October 2026 (always-on archive VPS, phase A), Helsinki positions become stop events / delays / bunching, and a live map runs over Timescale + Redis + SignalR. Public compose is on-demand with archive replay ([ADR-0016](docs/adr/0016-run-the-public-demo-on-demand-with-archive-replay.md); local scaffold in [`deploy/demo/`](deploy/demo/)). Next: stage 4 (all three cities in the product). Progress: [milestones](https://github.com/starmucks/transit-pulse/milestones), [docs/progress.md](docs/progress.md).
+Early development. Stages 1–4 are done locally: live data from the three cities has been collected since October 2026 (always-on archive VPS, phase A); Processor / map / punctuality cover Helsinki, Bergen and Boston. Public compose is on-demand with archive replay ([ADR-0016](docs/adr/0016-run-the-public-demo-on-demand-with-archive-replay.md); local scaffold in [`deploy/demo/`](deploy/demo/)). Next: stage 5 (incidents and alerts). Progress: [milestones](https://github.com/starmucks/transit-pulse/milestones), [docs/progress.md](docs/progress.md).
 
 ## What works today
 
 - **Ingestor** (.NET 10, Native AOT) receives ten feeds: vehicle positions of the three cities, official arrival predictions, service alerts and weather. Every response is archived as received, in hourly Parquet + zstd files, so normalization can be re-run after a fix. A separate `hsl-stop` MQTT feed archives HSL’s own arrival/departure events as ground truth.
 - Three adapters turn MQTT JSON, incremental SIRI XML and GTFS-Realtime protobuf into one `VehiclePosition` and publish it to the Kafka topic `positions.raw`, keyed by vehicle.
 - **Worker** imports GTFS schedule snapshots into Postgres (versioned partitions) and upserts stop events from `events.stop` into `stop_events`.
-- **Processor** (Helsinki) matches each position to its scheduled trip and route shape, detects stop arrivals/departures/passes, enriches delay, and emits bunching anomalies. State is checkpointed in Redis before Kafka offsets are committed; a kill/restart leaves the same `stop_events`. Unprocessable records go to a DLQ.
+- **Processor** matches each position to its scheduled trip and route shape (HSL descriptors or GTFS `trip_id` for Bergen/Boston), detects stop arrivals/departures/passes, enriches delay, and emits bunching anomalies. Multi-feed `Schedule:Feeds` loads `hsl`, `entur-sky` and `mbta`. State is checkpointed in Redis before Kafka offsets are committed; a kill/restart leaves the same `stop_events`. Unprocessable records go to a DLQ.
 - **Replay** plays the archive back through the same pipeline at ×1…×50 or as fast as possible; a CI regression compares a tram-9 hour slice to golden stop events.
 - Measured weekday peak: HSL ~1,540 MQTT messages/s, ~1,240 published positions/s across the three cities. Stop detection vs HSL ground truth and live Processor lag are in [docs/benchmarks.md](docs/benchmarks.md).
-- **Live Helsinki map** (local Aspire + `web/`): vehicles over SignalR, stop arrivals, route punctuality. Source→map latency on 2026-11-27 after C3 cuts: **p50 402 ms / p95 1.22 s** (n=2 000; earlier post–ADR-0018 was 3.00 / 3.73 s — method in [docs/benchmarks.md](docs/benchmarks.md)). Demo script: [docs/demo-stage-3.md](docs/demo-stage-3.md). Compose replay scaffold: [docs/demo-compose.md](docs/demo-compose.md).
+- **Live map** (local Aspire + `web/`): Helsinki / Bergen / Boston switcher, vehicles over SignalR, stop arrivals, route and **city** punctuality comparison. Source→map latency on 2026-11-27 after C3 cuts: **p50 402 ms / p95 1.22 s** (n=2 000; method in [docs/benchmarks.md](docs/benchmarks.md)). Demo script: [docs/demo-stage-3.md](docs/demo-stage-3.md). Compose replay scaffold: [docs/demo-compose.md](docs/demo-compose.md). Stage 4 notes: [docs/releases/v0.4.md](docs/releases/v0.4.md).
 
 ![Live Helsinki map](docs/images/live-map-helsinki.png)
 
