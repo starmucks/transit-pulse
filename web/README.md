@@ -1,7 +1,7 @@
 # Transit Pulse web
 
-React + TypeScript + Vite live map (stage 3.6–3.7). MapLibre GL JS **v5**
-(`react-map-gl`) shows Helsinki vehicles over SignalR viewport deltas from
+React + TypeScript + Vite live map (stage 3.6–3.7, 4.3). MapLibre GL JS **v5**
+(`react-map-gl`) shows live vehicles over SignalR viewport deltas from
 `TransitPulse.Api` (`/hubs/vehicles`, ADR-0017). Marker colours encode delay; the
 client drops deltas whose `generation` does not match the last `Subscribe`.
 
@@ -13,6 +13,10 @@ Stage 3.7 adds:
   `routeId`, optional shape polyline, and punctuality from
   `GET /api/v1/feeds/{feed}/routes/{id}/punctuality`.
 - Loading / empty / error copy in the panels (no silent failure).
+
+Stage 4.3: city switcher for Helsinki (`hsl`), Bergen (`entur-sky`) and Boston
+(`mbta`). Switching updates SignalR `Subscribe`, map centre, stop catalogue and
+feed attribution. Deep-link with `?feed=mbta` (or `entur-sky`); default is `hsl`.
 
 Stage 3.8: open the app with `?bench=1` to sample source→map latency
 (`observedAt` → browser) on accepted SignalR updates. Method and numbers live in
@@ -68,4 +72,6 @@ env) is set — same as `dev`. Without a proxy target, SignalR will not reach th
 
 ## Attribution
 
-Transit data © HSL (CC BY 4.0). Map tiles OpenFreeMap / OpenStreetMap contributors.
+Attribution in the map footer follows the selected feed (see `docs/data-sources.md`):
+HSL CC BY 4.0, Entur NLOD, MassDOT/MBTA (not affiliated). Map tiles OpenFreeMap /
+OpenStreetMap contributors.

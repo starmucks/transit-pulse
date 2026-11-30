@@ -14,19 +14,12 @@ import type { StopDto } from '../api/types'
 import { isLatencyBenchEnabled, useLatencyBench } from '../perf/useLatencyBench'
 import { RoutePanel } from '../panels/RoutePanel'
 import { StopPanel } from '../panels/StopPanel'
+import { CITIES, cityByFeedId, DEFAULT_FEED_ID } from './cities'
 import { shapesToGeoJson } from './shapesToGeoJson'
 import { stopsToGeoJson } from './stopsToGeoJson'
 import type { GeoBoundingBox, MapVehicle } from './types'
 import { useVehicleHub } from './useVehicleHub'
 
-const HELSINKI = { longitude: 24.941, latitude: 60.171, zoom: 13.2 }
-/** Fallback bbox around the initial Helsinki view so Subscribe works even before onLoad. */
-const HELSINKI_VIEWPORT: GeoBoundingBox = {
-  west: 24.88,
-  south: 60.14,
-  east: 25.0,
-  north: 60.2,
-}
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
 const VEHICLE_SOURCE_ID = 'vehicles'
 const CIRCLE_LAYER_ID = 'vehicles-circle'
@@ -45,6 +38,7 @@ const DELAY_LEGEND = [
 
 type LiveMapProps = {
   feedId?: string
+  onFeedChange?: (feedId: string) => void
 }
 
 type Selection =
@@ -67,36 +61,59 @@ type VehicleFeatureCollection = {
 }
 
 /**
- * Full-bleed Helsinki map: viewport-following SignalR subscription, stop click
- * → arrivals panel, vehicle/route click → route mode with punctuality.
+ * Full-bleed live map: city switcher, viewport-following SignalR subscription,
+ * stop click → arrivals panel, vehicle/route click → route mode with punctuality.
  */
-export function LiveMap({ feedId = 'hsl' }: LiveMapProps) {
+export function LiveMap({
+  feedId = DEFAULT_FEED_ID,
+  onFeedChange,
+}: LiveMapProps) {
+  const city = cityByFeedId(feedId)
   const mapRef = useRef<MapRef>(null)
-  const [viewport, setViewport] = useState<GeoBoundingBox | null>(HELSINKI_VIEWPORT)
+  const [viewport, setViewport] = useState<GeoBoundingBox | null>(() => cityByFeedId(feedId).viewport)
   const [selection, setSelection] = useState<Selection | null>(null)
   const routeId = selection?.kind === 'route' ? selection.routeId : null
   const benchEnabled = isLatencyBenchEnabled()
   const { stats: latencyStats, noteSample } = useLatencyBench(benchEnabled)
 
-  const { vehicles, status, error, vehicleCount } = useVehicleHub({
-    feedId,
+  const { vehicles, status, subscribing, error, vehicleCount } = useVehicleHub({
+    feedId: city.feedId,
     viewport,
     routeId,
     onAcceptedDelta: noteSample,
   })
 
   const stopsQuery = useQuery({
-    queryKey: ['stops', feedId],
-    queryFn: ({ signal }) => fetchStops(feedId, signal),
+    queryKey: ['stops', city.feedId],
+    queryFn: ({ signal }) => fetchStops(city.feedId, signal),
     staleTime: 10 * 60_000,
   })
 
   const shapesQuery = useQuery({
-    queryKey: ['route-shapes', feedId, routeId],
-    queryFn: ({ signal }) => fetchRouteShapes(feedId, routeId!, signal),
+    queryKey: ['route-shapes', city.feedId, routeId],
+    queryFn: ({ signal }) => fetchRouteShapes(city.feedId, routeId!, signal),
     enabled: routeId !== null,
     staleTime: 10 * 60_000,
   })
+
+  /** Switch city from the chrome control: reset UI, Subscribe bbox, and camera together. */
+  const selectCity = useCallback(
+    (nextFeedId: string) => {
+      if (nextFeedId === city.feedId) {
+        return
+      }
+      const next = cityByFeedId(nextFeedId)
+      setSelection(null)
+      setViewport(next.viewport)
+      mapRef.current?.flyTo({
+        center: [next.center.longitude, next.center.latitude],
+        zoom: next.center.zoom,
+        duration: 900,
+      })
+      onFeedChange?.(next.feedId)
+    },
+    [city.feedId, onFeedChange],
+  )
 
   const stopById = useMemo(() => {
     const byId = new globalThis.Map<string, StopDto>()
@@ -162,13 +179,13 @@ export function LiveMap({ feedId = 'hsl' }: LiveMapProps) {
       ? `Route ${selection.routeId} · live vehicles + punctuality`
       : selection?.kind === 'stop'
         ? `Stop ${selection.stop.name ?? selection.stop.stopId}`
-        : 'Live Helsinki · click a stop or a vehicle'
+        : city.taglineIdle
 
   return (
     <div className="live-map">
       <Map
         ref={mapRef}
-        initialViewState={HELSINKI}
+        initialViewState={city.center}
         mapStyle={STYLE_URL}
         attributionControl={false}
         interactiveLayerIds={[CIRCLE_LAYER_ID, STOP_LAYER_ID]}
@@ -251,15 +268,31 @@ export function LiveMap({ feedId = 'hsl' }: LiveMapProps) {
 
       <header className="map-chrome">
         <p className="brand">Transit Pulse</p>
+        <div className="city-switcher" role="group" aria-label="City">
+          {CITIES.map((option) => {
+            const selected = option.feedId === city.feedId
+            return (
+              <button
+                key={option.feedId}
+                type="button"
+                className={selected ? 'city-switcher-btn is-selected' : 'city-switcher-btn'}
+                aria-pressed={selected}
+                onClick={() => selectCity(option.feedId)}
+              >
+                {option.label}
+              </button>
+            )
+          })}
+        </div>
         <p className="tagline">{tagline}</p>
         <p className={`status status-${status}`} aria-live="polite">
-          {statusLabel(status, vehicleCount, error, stopsQuery)}
+          {statusLabel(status, subscribing, vehicleCount, error, stopsQuery)}
         </p>
       </header>
 
       {selection?.kind === 'stop' ? (
         <StopPanel
-          feedId={feedId}
+          feedId={city.feedId}
           stop={selection.stop}
           onClose={() => setSelection(null)}
           onOpenRoute={openRoute}
@@ -268,7 +301,7 @@ export function LiveMap({ feedId = 'hsl' }: LiveMapProps) {
 
       {selection?.kind === 'route' ? (
         <RoutePanel
-          feedId={feedId}
+          feedId={city.feedId}
           routeId={selection.routeId}
           vehicleCount={vehicleCount}
           onClose={() => setSelection(null)}
@@ -336,7 +369,7 @@ export function LiveMap({ feedId = 'hsl' }: LiveMapProps) {
       ) : null}
 
       <footer className="map-attribution">
-        <span>© HSL (CC BY 4.0) · map © OpenFreeMap · © OpenStreetMap contributors</span>
+        <span>{city.attribution}</span>
       </footer>
     </div>
   )
@@ -387,6 +420,7 @@ function vehiclesToGeoJson(vehicles: ReadonlyMap<string, MapVehicle>): VehicleFe
 
 function statusLabel(
   status: string,
+  subscribing: boolean,
   count: number,
   error: string | null,
   stopsQuery: { isPending: boolean; isError: boolean },
@@ -408,7 +442,10 @@ function statusLabel(
     case 'disconnected':
       return 'Disconnected'
     case 'connected':
-      return count === 0 ? 'Listening for vehicles…' : `${count} vehicles in view`
+      if (subscribing) {
+        return 'Listening for vehicles…'
+      }
+      return count === 0 ? 'No vehicles in this view' : `${count} vehicles in view`
     default:
       return status
   }

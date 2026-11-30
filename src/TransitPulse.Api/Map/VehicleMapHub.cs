@@ -29,7 +29,7 @@ public sealed class VehicleMapHub(MapSubscriptionRegistry registry, MapDeltaMetr
         GeoBoundingBox box;
         try
         {
-            box = MapViewportLimits.ResolveBox(bbox, routeId);
+            box = MapViewportLimits.ResolveBox(bbox, routeId, feedId);
         }
         catch (ArgumentException ex)
         {

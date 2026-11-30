@@ -6,11 +6,11 @@ import {
 } from '@microsoft/signalr'
 import { useEffect, useRef, useState } from 'react'
 import { applyDelta } from './applyDelta'
+import { DEFAULT_FEED_ID } from './cities'
 import { clampBbox } from './clampBbox'
 import type { ConnectionStatus, GeoBoundingBox, MapVehicle, MapVehicleDelta } from './types'
 
 const HUB_PATH = '/hubs/vehicles'
-const DEFAULT_FEED = 'hsl'
 const SUBSCRIBE_DEBOUNCE_MS = 280
 
 type UseVehicleHubOptions = {
@@ -27,6 +27,8 @@ type UseVehicleHubOptions = {
 type UseVehicleHubResult = {
   vehicles: ReadonlyMap<string, MapVehicle>
   status: ConnectionStatus
+  /** True while a Subscribe invoke is in flight (generation not yet accepted). */
+  subscribing: boolean
   error: string | null
   vehicleCount: number
 }
@@ -34,13 +36,14 @@ type UseVehicleHubResult = {
 type SubscribeEpoch = { current: number }
 
 /**
- * Maintains one SignalR connection to /hubs/vehicles, re-subscribes on viewport
- * or route filter change and after reconnect, and folds vehicleDelta frames into
- * a local map. Frames whose generation does not match the last Subscribe result
- * are ignored. Pan/zoom does not re-subscribe while a route filter is active.
+ * Maintains one SignalR connection to /hubs/vehicles, re-subscribes on viewport,
+ * feed or route filter change and after reconnect, and folds vehicleDelta frames
+ * into a local map. Frames whose generation does not match the last Subscribe
+ * result are ignored. Pan/zoom does not re-subscribe while a route filter is
+ * active. City switches keep the hub connection and only re-invoke Subscribe.
  */
 export function useVehicleHub({
-  feedId = DEFAULT_FEED,
+  feedId = DEFAULT_FEED_ID,
   viewport,
   routeId = null,
   enabled = true,
@@ -48,6 +51,7 @@ export function useVehicleHub({
 }: UseVehicleHubOptions): UseVehicleHubResult {
   const [vehicles, setVehicles] = useState<ReadonlyMap<string, MapVehicle>>(() => new Map())
   const [status, setStatus] = useState<ConnectionStatus>('disconnected')
+  const [subscribing, setSubscribing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const connectionRef = useRef<HubConnection | null>(null)
   const viewportRef = useRef(viewport)
@@ -56,11 +60,14 @@ export function useVehicleHub({
   routeIdRef.current = routeId
   const onAcceptedDeltaRef = useRef(onAcceptedDelta)
   onAcceptedDeltaRef.current = onAcceptedDelta
+  const feedIdRef = useRef(feedId)
+  feedIdRef.current = feedId
   /** Generation from the last successful Subscribe; null while a Subscribe is in flight. */
   const acceptedGenerationRef = useRef<number | null>(null)
   /** Bumps on every Subscribe attempt so a stale invoke cannot win. */
   const subscribeEpochRef = useRef(0)
 
+  // Keep one hub connection across city switches; Subscribe follows feedId.
   useEffect(() => {
     if (!enabled) {
       return
@@ -86,6 +93,7 @@ export function useVehicleHub({
     connection.onreconnecting(() => {
       setStatus('reconnecting')
       acceptedGenerationRef.current = null
+      setSubscribing(false)
     })
 
     connection.onreconnected(async () => {
@@ -94,10 +102,11 @@ export function useVehicleHub({
       setVehicles(new Map())
       await subscribeCurrent(
         connection,
-        feedId,
+        feedIdRef.current,
         viewportRef.current,
         routeIdRef.current,
         setError,
+        setSubscribing,
         acceptedGenerationRef,
         subscribeEpochRef,
       )
@@ -107,6 +116,7 @@ export function useVehicleHub({
       if (!cancelled) {
         setStatus('disconnected')
         acceptedGenerationRef.current = null
+        setSubscribing(false)
       }
     })
 
@@ -121,10 +131,11 @@ export function useVehicleHub({
         setError(null)
         await subscribeCurrent(
           connection,
-          feedId,
+          feedIdRef.current,
           viewportRef.current,
           routeIdRef.current,
           setError,
+          setSubscribing,
           acceptedGenerationRef,
           subscribeEpochRef,
         )
@@ -132,6 +143,7 @@ export function useVehicleHub({
       .catch((err: unknown) => {
         if (!cancelled) {
           setStatus('disconnected')
+          setSubscribing(false)
           setError(err instanceof Error ? err.message : 'SignalR connection failed')
         }
       })
@@ -152,7 +164,7 @@ export function useVehicleHub({
         await connection.stop()
       })()
     }
-  }, [enabled, feedId])
+  }, [enabled])
 
   // City mode: follow the viewport. Skip while a route filter owns the subscription.
   useEffect(() => {
@@ -166,7 +178,6 @@ export function useVehicleHub({
     }
 
     const handle = window.setTimeout(() => {
-      acceptedGenerationRef.current = null
       setVehicles(new Map())
       void subscribeCurrent(
         connection,
@@ -174,6 +185,7 @@ export function useVehicleHub({
         viewport,
         null,
         setError,
+        setSubscribing,
         acceptedGenerationRef,
         subscribeEpochRef,
       )
@@ -194,7 +206,6 @@ export function useVehicleHub({
     }
 
     const handle = window.setTimeout(() => {
-      acceptedGenerationRef.current = null
       setVehicles(new Map())
       void subscribeCurrent(
         connection,
@@ -202,6 +213,7 @@ export function useVehicleHub({
         null,
         routeId,
         setError,
+        setSubscribing,
         acceptedGenerationRef,
         subscribeEpochRef,
       )
@@ -213,6 +225,7 @@ export function useVehicleHub({
   return {
     vehicles,
     status,
+    subscribing,
     error,
     vehicleCount: vehicles.size,
   }
@@ -224,6 +237,7 @@ async function subscribeCurrent(
   viewport: GeoBoundingBox | null,
   routeId: string | null | undefined,
   setError: (message: string | null) => void,
+  setSubscribing: (value: boolean) => void,
   acceptedGenerationRef: { current: number | null },
   subscribeEpochRef: SubscribeEpoch,
 ): Promise<void> {
@@ -235,6 +249,7 @@ async function subscribeCurrent(
 
   const epoch = ++subscribeEpochRef.current
   acceptedGenerationRef.current = null
+  setSubscribing(true)
   try {
     let generation: number
     if (filteredRoute) {
@@ -265,12 +280,14 @@ async function subscribeCurrent(
     }
 
     acceptedGenerationRef.current = generation
+    setSubscribing(false)
     setError(null)
   } catch (err: unknown) {
     if (epoch !== subscribeEpochRef.current) {
       return
     }
     acceptedGenerationRef.current = null
+    setSubscribing(false)
     setError(err instanceof Error ? err.message : 'Subscribe failed')
   }
 }
