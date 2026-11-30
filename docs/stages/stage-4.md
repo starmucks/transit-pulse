@@ -43,10 +43,12 @@ web/                         ──► переключатель города +
 ✅ 2026-11-29: один Processor, `Schedule:Feeds` (hsl / entur-sky / mbta) + `StartupWait` 2 min в Aspire. Lookup: HSL-дескриптор; иначе GTFS `trip_id` через `FindByGtfsTripId` (только если id **не** похож на четырёхчастный дескриптор). Schedules: **hsl 56 919**, **entur-sky 23 012**, **mbta 39 278** runs. Live Aspire: `vehicle_positions` **entur-sky 2 925** / **mbta 10 014**; `stop_events` (раннее окно) entur-sky arr/dep/pass **2/4/67**, mbta **155/152/343**. AppHost Kafka `127.0.0.1:19092`. **Сверка с GTFS timetable** (3 h, `ScheduleDeviation`, join 100 %): entur-sky arrival n=16 median −26 s / p95 abs 201 s / **100 % ≤ 5 min**; mbta arrival n=1666 median +154 s / p95 680 s / 70 % ≤ 5 min — метод и таблица в `docs/benchmarks.md` «Stage 4.2 — stop events vs GTFS timetable». **Отличия от HSL:** trip id = GTFS id; MBTA delay только после arrival; нет hsl-stop эталона; TZ `Europe/Oslo` / `America/New_York`.
 
 ### 4.3 Переключатель городов на карте (#104)
-- [ ] UI: выбор города/feed → SignalR `Subscribe` с нужным `feedId`, центровка viewport, атрибуция источника.
-- [ ] Состояния загрузки/пусто/ошибка; HSL-путь не регрессирует.
+- [x] UI: выбор города/feed → SignalR `Subscribe` с нужным `feedId`, центровка viewport, атрибуция источника.
+- [x] Состояния загрузки/пусто/ошибка; HSL-путь не регрессирует.
 
 **Готово, когда:** локально за ≤ 2 минуты можно переключить Helsinki ↔ Bergen ↔ Boston и увидеть машины (или честное «нет данных» на пустом окне).
+
+✅ 2026-11-30: PR #114. Chrome Helsinki / Bergen / Boston; `?feed=`; covering box по feed для route-only Subscribe; live Aspire ≤ 2 мин (машины или «No vehicles in this view»).
 
 ### 4.4 Пунктуальность по городам и сравнение (#105)
 - [ ] Экран/панель: punctuality (или эквивалент из CAGG/REST) по выбранному городу; простое сравнение городов на одном дашборде.

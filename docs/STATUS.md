@@ -2,15 +2,15 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-11-29 · **Этап:** 4 · следующая задача **4.3 (#104)**
+**Обновлено:** 2026-11-30 · **Этап:** 4 · следующая задача **4.4 (#105)**
 
-## Сделано (сессия 2026-11-29)
-- **4.2 (#103):** мультифид Processor + live enriched/stop events; сверка arr/dep vs GTFS timetable (entur 100 % ≤5 min; mbta 70 % ≤5 min, median ~+2.5 min) — `docs/benchmarks.md`.
-- **4.1 (#102) на main:** `tools/fetch-gtfs-snapshots.ps1`; API — `mbta` 402/9735, `entur-sky` 434/23444; NeTEx не нужен.
-- Ранее: этап 3 закрыт; C3 p95 1.22 s.
+## Сделано (сессия 2026-11-30)
+- **4.3 (#104) на main (#114):** переключатель Helsinki / Bergen / Boston — `Subscribe` + flyTo + атрибуция + `?feed=`; covering box по feed для route mode; live Aspire ≤ 2 мин.
+- **4.2 (#103/#113):** мультифид Processor; сверка arr/dep vs GTFS — `docs/benchmarks.md`.
+- **4.1 (#102/#111):** GTFS Bergen/Boston в том же импортёре; NeTEx не нужен.
 
 ## Следующий шаг
-1. **PR #103** (`feature/103-processor-bergen-boston`); затем **4.3 (#104)** переключатель городов.
+1. **4.4 (#105)** punctuality по городам и простое сравнение.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — когда есть провайдер.
 
 ## Известные проблемы
@@ -26,6 +26,7 @@
 - `PublishAot` выключает EventSource.
 - Aspire AppHost: для user-secrets нужен Development / launch profile `https`.
 - MapLibre **v6** под Vite — пустая карта; в `web/` зафиксирован **v5**.
+- Entur/MBTA — poll 30 s / 15 s: на карте рывки, не «видео» как у HSL MQTT.
 
 ## Открытые вопросы
 - Нужен ли 4-й город (#106) в этапе 4 или перенос.
