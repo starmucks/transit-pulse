@@ -17,14 +17,24 @@ public sealed class WarmStorageTests(PostgresFixture postgres) : IClassFixture<P
 
         Assert.True(await IsHypertableAsync(database, "public", "vehicle_positions"));
         Assert.True(await IsHypertableAsync(database, "public", "stop_events"));
+        Assert.True(await IsHypertableAsync(database, "public", "anomaly_events"));
+        Assert.True(await IsHypertableAsync(database, "public", "incidents"));
         Assert.Equal(["id", "at"], await PrimaryKeyColumnsAsync(database, "public", "stop_events"));
+        Assert.Equal(["id", "confirmed_at"], await PrimaryKeyColumnsAsync(database, "public", "anomaly_events"));
+        Assert.Equal(["id", "started_at"], await PrimaryKeyColumnsAsync(database, "public", "incidents"));
         Assert.True(await ColumnExistsAsync(database, "public", "stop_events", "delay_sec"));
         Assert.True(await IndexExistsAsync(database, "public", "vehicle_positions_feed_route_at"));
+        Assert.True(await IndexExistsAsync(database, "public", "anomaly_events_feed_route_confirmed"));
+        Assert.True(await IndexExistsAsync(database, "public", "incidents_feed_started"));
 
         Assert.Equal(TimeSpan.FromDays(2), await PolicyIntervalAsync(database, "policy_compression", "public.vehicle_positions", "compress_after"));
         Assert.Equal(TimeSpan.FromDays(14), await PolicyIntervalAsync(database, "policy_retention", "public.vehicle_positions", "drop_after"));
         Assert.Equal(TimeSpan.FromDays(7), await PolicyIntervalAsync(database, "policy_compression", "public.stop_events", "compress_after"));
         Assert.Equal(TimeSpan.FromDays(90), await PolicyIntervalAsync(database, "policy_retention", "public.stop_events", "drop_after"));
+        Assert.Equal(TimeSpan.FromDays(7), await PolicyIntervalAsync(database, "policy_compression", "public.anomaly_events", "compress_after"));
+        Assert.Equal(TimeSpan.FromDays(90), await PolicyIntervalAsync(database, "policy_retention", "public.anomaly_events", "drop_after"));
+        Assert.Equal(TimeSpan.FromDays(7), await PolicyIntervalAsync(database, "policy_compression", "public.incidents", "compress_after"));
+        Assert.Equal(TimeSpan.FromDays(90), await PolicyIntervalAsync(database, "policy_retention", "public.incidents", "drop_after"));
         Assert.True(await ContinuousAggregateExistsAsync(database, "punctuality_by_route_day"));
         Assert.True(await RefreshPolicyExistsAsync(database));
     }

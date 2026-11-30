@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using Npgsql;
 using StackExchange.Redis;
+using TransitPulse.Infrastructure.Anomalies;
 using TransitPulse.Infrastructure.Gtfs;
 using TransitPulse.Infrastructure.Positions;
 using TransitPulse.Infrastructure.Redis;
@@ -28,9 +29,15 @@ builder.Services.AddOptions<WorkerKafkaOptions>()
     .Validate(o => !string.IsNullOrWhiteSpace(o.BootstrapServers), "Kafka:BootstrapServers is required.")
     .Validate(o => !string.IsNullOrWhiteSpace(o.PositionsGroupId), "Kafka:PositionsGroupId is required.")
     .Validate(o => !string.IsNullOrWhiteSpace(o.PositionsTopic), "Kafka:PositionsTopic is required.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.AnomalyGroupId), "Kafka:AnomalyGroupId is required.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.AnomalyEventsTopic), "Kafka:AnomalyEventsTopic is required.")
     .Validate(
         o => !string.Equals(o.GroupId, o.PositionsGroupId, StringComparison.Ordinal),
         "Kafka:PositionsGroupId must differ from Kafka:GroupId.")
+    .Validate(
+        o => !string.Equals(o.GroupId, o.AnomalyGroupId, StringComparison.Ordinal)
+            && !string.Equals(o.PositionsGroupId, o.AnomalyGroupId, StringComparison.Ordinal),
+        "Kafka:AnomalyGroupId must differ from Kafka:GroupId and Kafka:PositionsGroupId.")
     .Validate(o => o.CommitInterval > TimeSpan.Zero, "Kafka:CommitInterval must be positive.")
     .Validate(
         o => o.PositionsAutoOffsetReset is "Earliest" or "Latest",
@@ -38,6 +45,9 @@ builder.Services.AddOptions<WorkerKafkaOptions>()
     .Validate(
         o => o.StopEventsAutoOffsetReset is "Earliest" or "Latest",
         "Kafka:StopEventsAutoOffsetReset must be Earliest or Latest.")
+    .Validate(
+        o => o.AnomalyAutoOffsetReset is "Earliest" or "Latest",
+        "Kafka:AnomalyAutoOffsetReset must be Earliest or Latest.")
     .ValidateOnStart();
 builder.Services.AddOptions<PositionSinkOptions>()
     .BindConfiguration(PositionSinkOptions.SectionName)
@@ -51,13 +61,16 @@ builder.Services.AddOptions<PositionSinkOptions>()
     .ValidateOnStart();
 builder.Services.AddSingleton(provider => new GtfsImporter(provider.GetRequiredService<NpgsqlDataSource>()));
 builder.Services.AddSingleton<StopEventStore>();
+builder.Services.AddSingleton<AnomalyEventStore>();
 builder.Services.AddSingleton<IVehiclePositionStore, VehiclePositionStore>();
 builder.Services.AddSingleton<IVehicleGeoStore>(provider => new VehicleGeoStore(
     provider.GetRequiredService<IConnectionMultiplexer>(),
     provider.GetRequiredService<IOptions<PositionSinkOptions>>().Value.GeoAttributeTtl));
 builder.Services.AddSingleton<PositionSinkMetrics>();
+builder.Services.AddSingleton<AnomalyEventSinkMetrics>();
 builder.Services.AddHostedService<GtfsImportService>();
 builder.Services.AddHostedService<StopEventSink>();
+builder.Services.AddHostedService<AnomalyEventSink>();
 builder.Services.AddHostedService<PositionSink>();
 
 await builder.Build().RunAsync();

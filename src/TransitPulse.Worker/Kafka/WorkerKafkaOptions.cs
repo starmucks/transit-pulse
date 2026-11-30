@@ -23,9 +23,15 @@ internal sealed class WorkerKafkaOptions
     /// <summary>Topic to read enriched positions from.</summary>
     public string PositionsTopic { get; set; } = Topics.PositionsEnriched.Name;
 
+    /// <summary>Consumer group for the anomaly-event sink (must differ from the other Worker groups).</summary>
+    public string AnomalyGroupId { get; set; } = "transitpulse-worker-anomaly-events";
+
+    /// <summary>Topic to read anomaly events from.</summary>
+    public string AnomalyEventsTopic { get; set; } = Topics.EventsAnomaly.Name;
+
     /// <summary>
     /// How often offsets are committed after successful upserts. Each commit waits for the last write, so a shorter
-    /// interval costs throughput. Shared by both sinks.
+    /// interval costs throughput. Shared by all sinks.
     /// </summary>
     public TimeSpan CommitInterval { get; set; } = TimeSpan.FromSeconds(5);
 
@@ -38,4 +44,9 @@ internal sealed class WorkerKafkaOptions
     /// Offset reset for the stop-event sink (<c>Earliest</c> or <c>Latest</c>). Aspire demos use Latest.
     /// </summary>
     public string StopEventsAutoOffsetReset { get; set; } = "Earliest";
+
+    /// <summary>
+    /// Offset reset for the anomaly-event sink (<c>Earliest</c> or <c>Latest</c>). Aspire demos use Latest.
+    /// </summary>
+    public string AnomalyAutoOffsetReset { get; set; } = "Earliest";
 }
