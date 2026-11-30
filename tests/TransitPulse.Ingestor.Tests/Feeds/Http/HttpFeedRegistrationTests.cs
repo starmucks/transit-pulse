@@ -22,13 +22,29 @@ public sealed class HttpFeedRegistrationTests
         var feedIds = sources.Select(source => source.FeedId).ToList();
 
         Assert.Equal(
-            ["entur-sky-vm", "entur-sky-et", "entur-sky-sx", "mbta-vp", "mbta-tu", "mbta-alerts", "hsl-tu", "hsl-alerts", "weather"],
+            ["entur-sky-vm", "entur-sky-et", "entur-sky-sx", "mbta-vp", "mbta-tu", "mbta-alerts", "hsl-tu", "hsl-alerts", "weather", "digitraffic-traffic"],
             feedIds);
         Assert.All(feedIds, id => Assert.True(FeedIds.IsValid(id), id));
-        // Positions and predictions are checked for silence; alerts and weather may stay unchanged for long.
+        // Positions and predictions are checked for silence; alerts, weather and Digitraffic may stay unchanged for long.
         Assert.Equal(
-            [3, 5, null, 3, 5, null, 5, null, null],
+            [3, 5, null, 3, 5, null, 5, null, null, null],
             sources.Select(source => source.MaxSilence?.TotalMinutes));
+    }
+
+    [Fact]
+    public void Digitraffic_feed_sends_the_required_user_header()
+    {
+        var feeds = new ConfigurationBuilder()
+            .SetBasePath(AppContext.BaseDirectory)
+            .AddJsonFile("appsettings.json", optional: false)
+            .Build()
+            .GetSection(HttpFeedRegistration.SectionName)
+            .Get<List<HttpFeedOptions>>()!;
+
+        var digitraffic = Assert.Single(feeds, feed => feed.FeedId == "digitraffic-traffic");
+        Assert.Contains("tie.digitraffic.fi/api/traffic-message/", digitraffic.Url, StringComparison.Ordinal);
+        Assert.Equal("TransitPulse/0.5", digitraffic.Headers["Digitraffic-User"]);
+        Assert.Null(digitraffic.MaxSilence);
     }
 
     [Theory]

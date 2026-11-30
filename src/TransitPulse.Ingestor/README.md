@@ -22,7 +22,7 @@
   A skipped vehicle is reported to `IPositionDrops` with a `PositionMetrics` reason; contract tests expect one drop
   per `null <reason>` line and check the reason.
 - **Feed silence limits** (`MaxSilence`) are set from measured gaps in the archive, not from the poll interval alone;
-  feeds whose unchanged responses are skipped (alerts, weather) have none.
+  feeds whose unchanged responses are skipped (alerts, weather, Digitraffic) have none.
 - **SIRI XML only through `XmlReader`** (responses reach several MB; no `XDocument`/`XmlDocument`).
 - **Time through `TimeProvider`** (needed by tests and replay); never `DateTime.UtcNow` or `Task.Delay` without it.
 - **Single reader.** Sinks, normalizers, the router and the deduplicator are called from one loop and keep state

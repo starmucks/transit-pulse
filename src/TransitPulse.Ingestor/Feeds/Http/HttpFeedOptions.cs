@@ -17,7 +17,7 @@ internal sealed class HttpFeedOptions
 
     /// <summary>
     /// Longest normal time without a new response; longer marks the feed silent. Unset for feeds whose content may
-    /// stay unchanged for long (alerts, weather): unchanged responses are not archived, so silence is normal there.
+    /// stay unchanged for long (alerts, weather, Digitraffic): unchanged responses are not archived, so silence is normal there.
     /// </summary>
     public TimeSpan? MaxSilence { get; set; }
 

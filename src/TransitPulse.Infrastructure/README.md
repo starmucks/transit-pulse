@@ -22,3 +22,5 @@
   `VehicleGeoStore` keeps the hot map layer: GEO `transitpulse:geo:{feedId}` plus hash `transitpulse:vehicle:{feedId}:{vehicleId}`
   (TTL 120 s). Thinning and write order are ADR-0015. `VehicleViewportReader` GEOSEARCHes a bbox, joins hashes, and
   drops members without a live hash (SignalR map tick, ADR-0017).
+- **Digitraffic traffic announcements** are archived by the Ingestor as feed `digitraffic-traffic` (raw GeoJSON).
+  `DigitrafficTrafficMessageReader` parses FeatureCollections for the stage 5.3 incident detector (no separate service).

@@ -43,9 +43,14 @@
 - **Licence:** [CC BY 4.0](https://www.digitraffic.fi/en/terms-of-service/).
 - **Attribution:** "Source: Fintraffic / digitraffic.fi, licence CC 4.0 BY", with a link to the licence and to digitraffic.fi; if the data is modified, say so.
 - **Mandatory request rules** ([instructions](https://www.digitraffic.fi/en/support/instructions/)):
-  - `Accept-Encoding: gzip` — required; without it the API returns `406`.
-  - `Digitraffic-User: TransitPulse/<version>` — raises rate limits; no personal data in the header.
+  - `Accept-Encoding: gzip` — required; without it the API returns `406`. The Ingestor's HTTP handler enables automatic decompression, which sends that header.
+  - `Digitraffic-User: TransitPulse/<version>` — raises rate limits; no personal data in the header. Configured on the `digitraffic-traffic` feed.
   - Limits per IP without the header: 60 requests/min for REST APIs, 5 MQTT connections/min; exceeding returns `429`.
+- **Ingestor feed `digitraffic-traffic` (stage 5.2):** polls
+  `GET /api/traffic-message/v1/messages?situationType=TRAFFIC_ANNOUNCEMENT&includeAreaGeometry=false` every 2 minutes
+  and archives changed bodies. The filtered v1 URL stays under tens of kilobytes (v2 without a geometry filter returns
+  multi-megabyte MultiPolygons). Digitraffic has deprecated traffic-message **v1** (removal 2027-04-13); migrate to v2
+  before that date. `DigitrafficTrafficMessageReader` parses archived FeatureCollections for the incident detector.
 
 ## Open-Meteo
 
