@@ -13,13 +13,23 @@ public static class MapViewportLimits
 
     /// <summary>
     /// Covering box for HSL / Helsinki when the client subscribes by <c>routeId</c> only
-    /// (GEO needs a box; route filter is applied after the hash join).
+    /// (GEO needs a box; route filter is applied after the hash join). May exceed
+    /// <see cref="MaxSpanDegrees"/> — only used on the server route-only path.
     /// </summary>
     public static readonly GeoBoundingBox HelsinkiCoveringBox = new(24.5, 60.1, 25.3, 60.4);
 
+    /// <summary>Covering box for Entur Skyss / Bergen (route-only Subscribe).</summary>
+    public static readonly GeoBoundingBox BergenCoveringBox = new(5.0, 60.2, 5.7, 60.55);
+
+    /// <summary>Covering box for MBTA / Greater Boston (route-only Subscribe).</summary>
+    public static readonly GeoBoundingBox BostonCoveringBox = new(-71.4, 42.1, -70.7, 42.55);
+
     /// <summary>Validates a subscription and returns the GEO box to query.</summary>
+    /// <param name="bbox">Client viewport; when omitted with a routeId, a feed covering box is used.</param>
+    /// <param name="routeId">Optional route filter applied after the GEO join.</param>
+    /// <param name="feedId">Selects the covering box when <paramref name="bbox"/> is absent.</param>
     /// <exception cref="ArgumentException">When the subscription is incomplete or exceeds limits.</exception>
-    public static GeoBoundingBox ResolveBox(GeoBoundingBox? bbox, string? routeId)
+    public static GeoBoundingBox ResolveBox(GeoBoundingBox? bbox, string? routeId, string? feedId = null)
     {
         var hasBox = bbox is { } b && b.IsWellFormed;
         var hasRoute = !string.IsNullOrWhiteSpace(routeId);
@@ -40,6 +50,15 @@ public static class MapViewportLimits
             return box;
         }
 
-        return HelsinkiCoveringBox;
+        return CoveringBoxFor(feedId);
     }
+
+    /// <summary>City-scale GEO box for route-only subscriptions (by normalized feed id).</summary>
+    public static GeoBoundingBox CoveringBoxFor(string? feedId) =>
+        feedId?.Trim().ToLowerInvariant() switch
+        {
+            "entur-sky" => BergenCoveringBox,
+            "mbta" => BostonCoveringBox,
+            _ => HelsinkiCoveringBox,
+        };
 }
