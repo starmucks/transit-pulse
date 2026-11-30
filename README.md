@@ -8,7 +8,7 @@ Early development. Stages 1–4 are done locally: live data from the three citie
 
 ## What works today
 
-- **Ingestor** (.NET 10, Native AOT) receives ten feeds: vehicle positions of the three cities, official arrival predictions, service alerts and weather. Every response is archived as received, in hourly Parquet + zstd files, so normalization can be re-run after a fix. A separate `hsl-stop` MQTT feed archives HSL’s own arrival/departure events as ground truth.
+- **Ingestor** (.NET 10, Native AOT) receives eleven HTTP/MQTT feeds: vehicle positions of the three cities, official arrival predictions, service alerts, weather and Digitraffic traffic announcements. Every response is archived as received, in hourly Parquet + zstd files, so normalization can be re-run after a fix. A separate `hsl-stop` MQTT feed archives HSL’s own arrival/departure events as ground truth.
 - Three adapters turn MQTT JSON, incremental SIRI XML and GTFS-Realtime protobuf into one `VehiclePosition` and publish it to the Kafka topic `positions.raw`, keyed by vehicle.
 - **Worker** imports GTFS schedule snapshots into Postgres (versioned partitions) and upserts stop events from `events.stop` into `stop_events`.
 - **Processor** matches each position to its scheduled trip and route shape (HSL descriptors or GTFS `trip_id` for Bergen/Boston), detects stop arrivals/departures/passes, enriches delay, and emits bunching anomalies. Multi-feed `Schedule:Feeds` loads `hsl`, `entur-sky` and `mbta`. State is checkpointed in Redis before Kafka offsets are committed; a kill/restart leaves the same `stop_events`. Unprocessable records go to a DLQ.

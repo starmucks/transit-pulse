@@ -85,7 +85,7 @@ for dir in "$archive"/*/; do
   # || true: with no folder for today (a feed dead since yesterday) find fails, and set -e would end the script silently.
   current=$(find "$dir$day" -maxdepth 1 -name "$feed-${hour}Z-*" 2>/dev/null | sort | tail -n1 || true)
   case $feed in
-    *-alerts | *-sx) grace=-1 ;; # written only when the content changes
+    *-alerts | *-sx | digitraffic-traffic) grace=-1 ;; # written only when the content changes
     weather) grace=20 ;;         # polled every 15 minutes
     *) grace=10 ;;
   esac

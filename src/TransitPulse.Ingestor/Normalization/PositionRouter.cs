@@ -6,7 +6,7 @@ namespace TransitPulse.Ingestor.Normalization;
 /// <summary>
 /// Turns one raw record into the positions to publish: picks the normalizer that reads the record's feed,
 /// normalizes it and drops positions observed implausibly far after the record was received, then repeated or late
-/// ones. Feeds without a normalizer (weather, alerts, predictions) carry no positions and yield nothing.
+/// ones. Feeds without a normalizer (weather, alerts, Digitraffic, predictions) carry no positions and yield nothing.
 /// </summary>
 /// <remarks>Not thread-safe: called from a single reader, like the normalizers and the deduplicator it uses.</remarks>
 internal sealed partial class PositionRouter

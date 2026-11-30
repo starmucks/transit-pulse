@@ -11,7 +11,7 @@ namespace TransitPulse.Ingestor.Archive;
 /// </summary>
 /// <remarks>
 /// A gap is attributed to the day it ends in. Long gaps are a fault only for continuous feeds (vehicle positions);
-/// feeds archived on change (alerts, weather) are quiet for hours by design.
+/// feeds archived on change (alerts, weather, Digitraffic) are quiet for hours by design.
 /// </remarks>
 internal static class ArchiveStats
 {
