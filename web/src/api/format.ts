@@ -29,9 +29,21 @@ export function formatDelay(delaySec: number | null): string {
   return delaySec > 0 ? `+${minutes} ${unit}` : `−${minutes} ${unit}`
 }
 
-/** On-time share as a percentage string, or em dash when there are no arrivals. */
-export function formatOnTimeShare(onTime: number, arrivals: number): string {
+/**
+ * On-time share as a percentage string.
+ * Em dash when there are no arrivals, or when average delay is null (no delay samples —
+ * on-time would read as a misleading 0%).
+ */
+export function formatOnTimeShare(
+  onTime: number,
+  arrivals: number,
+  avgArrivalDelaySec?: number | null,
+): string {
   if (arrivals <= 0) {
+    return '—'
+  }
+  // Explicit null = no delay samples in the rollup (do not show a fake 0%).
+  if (avgArrivalDelaySec === null) {
     return '—'
   }
   return `${Math.round((onTime / arrivals) * 100)}%`

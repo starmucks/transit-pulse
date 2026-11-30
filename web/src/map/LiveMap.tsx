@@ -12,6 +12,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import { fetchRouteShapes, fetchStops } from '../api/catalogue'
 import type { StopDto } from '../api/types'
 import { isLatencyBenchEnabled, useLatencyBench } from '../perf/useLatencyBench'
+import { CityPunctualityPanel } from '../panels/CityPunctualityPanel'
 import { RoutePanel } from '../panels/RoutePanel'
 import { StopPanel } from '../panels/StopPanel'
 import { CITIES, cityByFeedId, DEFAULT_FEED_ID } from './cities'
@@ -307,6 +308,8 @@ export function LiveMap({
           onClose={() => setSelection(null)}
         />
       ) : null}
+
+      {selection === null ? <CityPunctualityPanel feedId={city.feedId} /> : null}
 
       <aside className="map-legend" aria-label="Vehicle delay colours">
         <p className="map-legend-title">Delay</p>

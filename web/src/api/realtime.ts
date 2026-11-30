@@ -1,7 +1,8 @@
 import { fetchJson } from './fetchJson'
-import type { RoutePunctualityDto, StopEventDto } from './types'
+import type { FeedPunctualityDto, RoutePunctualityDto, StopEventDto } from './types'
+import { DEFAULT_FEED_ID } from '../map/cities'
 
-const DEFAULT_FEED = 'hsl'
+const DEFAULT_FEED = DEFAULT_FEED_ID
 
 /** Recent observed stop events (default lookback is enforced by the API). */
 export function fetchStopEvents(
@@ -25,4 +26,12 @@ export function fetchRoutePunctuality(
     `/api/v1/feeds/${encodeURIComponent(feedId)}/routes/${encodeURIComponent(routeId)}/punctuality`,
     signal,
   )
+}
+
+/** One UTC day of feed-level punctuality rolled up from the route CAGG. */
+export function fetchFeedPunctuality(
+  feedId = DEFAULT_FEED,
+  signal?: AbortSignal,
+): Promise<FeedPunctualityDto> {
+  return fetchJson(`/api/v1/feeds/${encodeURIComponent(feedId)}/punctuality`, signal)
 }

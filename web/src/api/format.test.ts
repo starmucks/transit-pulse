@@ -14,11 +14,15 @@ describe('formatDelay', () => {
 
 describe('formatOnTimeShare', () => {
   it('returns em dash when there are no arrivals', () => {
-    expect(formatOnTimeShare(0, 0)).toBe('—')
+    expect(formatOnTimeShare(0, 0, 0)).toBe('—')
   })
 
-  it('rounds the share', () => {
-    expect(formatOnTimeShare(1, 3)).toBe('33%')
+  it('returns em dash when delay samples are missing', () => {
+    expect(formatOnTimeShare(0, 40, null)).toBe('—')
+  })
+
+  it('rounds the share when delay samples exist', () => {
+    expect(formatOnTimeShare(1, 3, 90)).toBe('33%')
   })
 })
 

@@ -18,6 +18,9 @@ Stage 4.3: city switcher for Helsinki (`hsl`), Bergen (`entur-sky`) and Boston
 (`mbta`). Switching updates SignalR `Subscribe`, map centre, stop catalogue and
 feed attribution. Deep-link with `?feed=mbta` (or `entur-sky`); default is `hsl`.
 
+Stage 4.4: city punctuality panel (UTC day) from `GET /api/v1/feeds/{feed}/punctuality`
+plus a three-city comparison table on the map when no stop/route panel is open.
+
 Stage 3.8: open the app with `?bench=1` to sample source→map latency
 (`observedAt` → browser) on accepted SignalR updates. Method and numbers live in
 `docs/benchmarks.md`.

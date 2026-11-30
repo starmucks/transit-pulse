@@ -76,7 +76,7 @@ public sealed class RealtimeEndpointsTests
             "hsl", "missing", day: null, catalogue, punctuality, Clock(), Ct);
 
         Assert.IsType<NotFound>(result);
-        Assert.Empty(punctuality.Calls);
+        Assert.Empty(punctuality.RouteCalls);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class RealtimeEndpointsTests
         var catalogue = CreateCatalogue(routes: [new GtfsRoute("1009", "9", "Test", 0)]);
         var punctuality = new FakePunctuality
         {
-            Summary = new RoutePunctualityDay(
+            RouteSummary = new RoutePunctualityDay(
                 new DateOnly(2026, 11, 5), "hsl", "1009", 0, 0, null, -60, 180),
         };
 
@@ -94,18 +94,53 @@ public sealed class RealtimeEndpointsTests
 
         var ok = Assert.IsType<Ok<RoutePunctualityResponse>>(result);
         Assert.Equal(0, ok.Value!.Arrivals);
-        Assert.Equal(new DateOnly(2026, 11, 5), Assert.Single(punctuality.Calls).Day);
+        Assert.Equal(new DateOnly(2026, 11, 5), Assert.Single(punctuality.RouteCalls).Day);
+    }
+
+    [Fact]
+    public async Task Feed_punctuality_returns_404_when_catalogue_has_no_snapshot()
+    {
+        var catalogue = CreateCatalogue(activeId: null);
+        var punctuality = new FakePunctuality();
+
+        var result = await RealtimeEndpoints.GetFeedPunctualityAsync(
+            "hsl", day: null, catalogue, punctuality, Clock(), Ct);
+
+        Assert.IsType<NotFound>(result);
+        Assert.Empty(punctuality.FeedCalls);
+    }
+
+    [Fact]
+    public async Task Feed_punctuality_returns_rollup_for_known_feed()
+    {
+        var catalogue = CreateCatalogue(routes: [new GtfsRoute("1009", "9", "Test", 0)]);
+        var punctuality = new FakePunctuality
+        {
+            FeedSummary = new FeedPunctualityDay(
+                new DateOnly(2026, 11, 5), "hsl", 40, 28, 45.5, -60, 180),
+        };
+
+        var result = await RealtimeEndpoints.GetFeedPunctualityAsync(
+            "hsl", day: null, catalogue, punctuality, Clock(), Ct);
+
+        var ok = Assert.IsType<Ok<FeedPunctualityResponse>>(result);
+        Assert.Equal("hsl", ok.Value!.FeedId);
+        Assert.Equal(40, ok.Value.Arrivals);
+        Assert.Equal(28, ok.Value.OnTimeArrivals);
+        Assert.Equal(45.5, ok.Value.AvgArrivalDelaySec);
+        Assert.Equal(new DateOnly(2026, 11, 5), Assert.Single(punctuality.FeedCalls).Day);
     }
 
     private static FakeTimeProvider Clock() => new(_now);
 
     private static GtfsCatalogueCache CreateCatalogue(
         IReadOnlyList<GtfsRoute>? routes = null,
-        IReadOnlyList<GtfsStop>? stops = null)
+        IReadOnlyList<GtfsStop>? stops = null,
+        int? activeId = 1)
     {
         var reader = new FakeCatalogueReader
         {
-            ActiveId = 1,
+            ActiveId = activeId,
             Routes = routes ?? [],
             Stops = stops ?? [],
         };
@@ -150,15 +185,25 @@ public sealed class RealtimeEndpointsTests
 
     private sealed class FakePunctuality : IPunctualityReader
     {
-        public RoutePunctualityDay? Summary { get; init; }
-        public ConcurrentBag<(string FeedId, string RouteId, DateOnly Day)> Calls { get; } = [];
+        public RoutePunctualityDay? RouteSummary { get; init; }
+        public FeedPunctualityDay? FeedSummary { get; init; }
+        public ConcurrentBag<(string FeedId, string RouteId, DateOnly Day)> RouteCalls { get; } = [];
+        public ConcurrentBag<(string FeedId, DateOnly Day)> FeedCalls { get; } = [];
 
         public Task<RoutePunctualityDay> GetRouteDayAsync(
             string feedId, string routeId, DateOnly day, CancellationToken cancellationToken)
         {
-            Calls.Add((feedId, routeId, day));
+            RouteCalls.Add((feedId, routeId, day));
             return Task.FromResult(
-                Summary ?? new RoutePunctualityDay(day, feedId, routeId, 0, 0, null, -60, 180));
+                RouteSummary ?? new RoutePunctualityDay(day, feedId, routeId, 0, 0, null, -60, 180));
+        }
+
+        public Task<FeedPunctualityDay> GetFeedDayAsync(
+            string feedId, DateOnly day, CancellationToken cancellationToken)
+        {
+            FeedCalls.Add((feedId, day));
+            return Task.FromResult(
+                FeedSummary ?? new FeedPunctualityDay(day, feedId, 0, 0, null, -60, 180));
         }
     }
 }

@@ -51,10 +51,12 @@ web/                         ──► переключатель города +
 ✅ 2026-11-30: PR #114. Chrome Helsinki / Bergen / Boston; `?feed=`; covering box по feed для route-only Subscribe; live Aspire ≤ 2 мин (машины или «No vehicles in this view»).
 
 ### 4.4 Пунктуальность по городам и сравнение (#105)
-- [ ] Экран/панель: punctuality (или эквивалент из CAGG/REST) по выбранному городу; простое сравнение городов на одном дашборде.
-- [ ] Без новых сервисов; только API + `web/`.
+- [x] Экран/панель: punctuality (или эквивалент из CAGG/REST) по выбранному городу; простое сравнение городов на одном дашборде.
+- [x] Без новых сервисов; только API + `web/`.
 
 **Готово, когда:** демо-сценарий «три города: карта + punctuality» проходит локально; цифры только из реальных запросов.
+
+✅ 2026-11-30: `GET /api/v1/feeds/{feedId}/punctuality` (rollup CAGG); `CityPunctualityPanel` — выбранный город + таблица Helsinki/Bergen/Boston. On-time/avg могут быть нули/`—`, пока `StopEventSink` не пишет `delay_sec`.
 
 ### 4.5 Опционально: 4-й город + ADR push vs pull (#106)
 - [ ] Отложено до стабильных трёх городов; при старте — ADR 6a (push vs pull) и адаптер Нидерландов.
