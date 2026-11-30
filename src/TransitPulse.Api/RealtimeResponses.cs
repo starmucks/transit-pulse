@@ -39,3 +39,20 @@ public sealed record RoutePunctualityResponse(
     double? AvgArrivalDelaySec,
     int OnTimeEarlySec,
     int OnTimeLateSec);
+
+/// <summary>HTTP contract for one UTC day of feed-level punctuality (stage 4.4).</summary>
+/// <param name="Day">UTC calendar day.</param>
+/// <param name="FeedId">Feed id.</param>
+/// <param name="Arrivals">Sum of arrival events across routes.</param>
+/// <param name="OnTimeArrivals">Sum of on-time arrivals.</param>
+/// <param name="AvgArrivalDelaySec">Arrival-weighted mean delay when any delay is present.</param>
+/// <param name="OnTimeEarlySec">Inclusive early bound of the on-time window (seconds).</param>
+/// <param name="OnTimeLateSec">Inclusive late bound of the on-time window (seconds).</param>
+public sealed record FeedPunctualityResponse(
+    DateOnly Day,
+    string FeedId,
+    long Arrivals,
+    long OnTimeArrivals,
+    double? AvgArrivalDelaySec,
+    int OnTimeEarlySec,
+    int OnTimeLateSec);

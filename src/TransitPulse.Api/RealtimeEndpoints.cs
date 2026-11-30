@@ -22,6 +22,10 @@ public static class RealtimeEndpoints
             .WithName("GetRoutePunctuality")
             .WithSummary("Returns one UTC day of route punctuality from the continuous aggregate.");
 
+        v1.MapGet("/feeds/{feedId}/punctuality", GetFeedPunctualityAsync)
+            .WithName("GetFeedPunctuality")
+            .WithSummary("Returns one UTC day of feed punctuality rolled up from the continuous aggregate.");
+
         return app;
     }
 
@@ -66,7 +70,28 @@ public static class RealtimeEndpoints
 
         var utcDay = day ?? DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var summary = await punctuality.GetRouteDayAsync(feedId, routeId, utcDay, cancellationToken);
-        return TypedResults.Ok(ToResponse(summary));
+        return TypedResults.Ok(ToRouteResponse(summary));
+    }
+
+    /// <summary>Handler for feed punctuality; public so unit tests can call it with fakes.</summary>
+    public static async Task<IResult> GetFeedPunctualityAsync(
+        string feedId,
+        DateOnly? day,
+        GtfsCatalogueCache catalogue,
+        IPunctualityReader punctuality,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        // Unknown feed / no active GTFS snapshot → 404 (same gate as catalogue reads).
+        var routes = await catalogue.GetRoutesAsync(feedId, cancellationToken);
+        if (routes is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var utcDay = day ?? DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var summary = await punctuality.GetFeedDayAsync(feedId, utcDay, cancellationToken);
+        return TypedResults.Ok(ToFeedResponse(summary));
     }
 
     private static int ClampLimit(int? limit) =>
@@ -86,9 +111,19 @@ public static class RealtimeEndpoints
             row.At,
             row.DelaySec);
 
-    private static RoutePunctualityResponse ToResponse(RoutePunctualityDay summary) =>
+    private static RoutePunctualityResponse ToRouteResponse(RoutePunctualityDay summary) =>
         new(
             summary.Day,
+            summary.Arrivals,
+            summary.OnTimeArrivals,
+            summary.AvgArrivalDelaySec,
+            summary.OnTimeEarlySec,
+            summary.OnTimeLateSec);
+
+    private static FeedPunctualityResponse ToFeedResponse(FeedPunctualityDay summary) =>
+        new(
+            summary.Day,
+            summary.FeedId,
             summary.Arrivals,
             summary.OnTimeArrivals,
             summary.AvgArrivalDelaySec,

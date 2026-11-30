@@ -52,3 +52,14 @@ export type RoutePunctualityDto = {
   onTimeEarlySec: number
   onTimeLateSec: number
 }
+
+/** One UTC day of feed-level punctuality (sum of route CAGG rows). */
+export type FeedPunctualityDto = {
+  day: string
+  feedId: string
+  arrivals: number
+  onTimeArrivals: number
+  avgArrivalDelaySec: number | null
+  onTimeEarlySec: number
+  onTimeLateSec: number
+}

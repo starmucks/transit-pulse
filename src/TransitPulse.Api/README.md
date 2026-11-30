@@ -14,6 +14,8 @@
   404; known stop with nothing in the window → 200 `[]`.
 - **Route punctuality.** `GET …/routes/{routeId}/punctuality` reads `punctuality_by_route_day` for one UTC `day`
   (default today). Unknown route → 404; known route with no aggregate row → 200 with zero counts.
+- **Feed punctuality (4.4).** `GET …/feeds/{feedId}/punctuality` sums the same CAGG for the feed/day
+  (arrival-weighted mean delay). No active GTFS snapshot → 404; empty day → 200 zeros.
 - **SignalR map (3.5 / ADR-0017).** Hub at `/hubs/vehicles`: `Subscribe(feedId, west?, south?, east?, north?, routeId?)`
   (one subscription per connection; bbox and/or route). Route-only Subscribe uses a feed covering box
   (`hsl` / `entur-sky` / `mbta`) for the GEO query, then filters by `routeId`. A ~100 ms ticker reads Redis GEO +
