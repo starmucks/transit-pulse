@@ -2,17 +2,17 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-11-30 · **Этап:** 5 · следующая задача — **5.1** [#119](https://github.com/starmucks/transit-pulse/issues/119)
+**Обновлено:** 2026-11-30 · **Этап:** 5 · следующая задача — **5.3** [#121](https://github.com/starmucks/transit-pulse/issues/121) (в PR)
 
 ## Сделано (сессия 2026-11-30)
-- **Этап 5 открыт:** [stage-5.md](stages/stage-5.md) утверждена; issues #119–#124; milestone Stage 5; #106 = бэклог 5.7.
-- **Этап 4 закрыт:** milestone Stage 4 closed; tag/release [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
-- **4.4 (#116), 4.3 (#114), 4.2 (#113), 4.1 (#111)** на main.
-- Ранее: этап 3; C3 p95 1.22 s.
+- **5.1** [#119](https://github.com/starmucks/transit-pulse/issues/119) / #126 — `anomaly_events` + `AnomalyEventSink`.
+- **5.2** [#120](https://github.com/starmucks/transit-pulse/issues/120) / #127 — Digitraffic `digitraffic-traffic` + reader.
+- **Этап 5 открыт:** [stage-5.md](stages/stage-5.md); issues #119–#124; #106 = бэклог 5.7.
+- **Этап 4 закрыт:** [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. **5.1** [#119](https://github.com/starmucks/transit-pulse/issues/119) — схема аномалий/инцидентов + `AnomalyEventSink`.
-2. Далее 5.2–5.6: Digitraffic → детектор → алерты/Telegram → карта ([stage-5](stages/stage-5.md)).
+1. **5.3** [#121](https://github.com/starmucks/transit-pulse/issues/121) — детектор коридоров → `incidents` + Digitraffic confirm (ADR-0019).
+2. Далее 5.4–5.6: outbox/Telegram → карта ([stage-5](stages/stage-5.md)).
 3. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы

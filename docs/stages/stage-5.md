@@ -84,7 +84,7 @@ incidents ──► API ──► web: слой карты + панель опе
 
 ## ADR этапа
 
-- Один новый ADR: детектор инцидентов в Worker, модель `incidents`, подтверждение Digitraffic только для HSL, dedup Redis + outbox для C4. Опираемся на [ADR-0009](../adr/0009-build-a-modular-monolith-with-four-deployable-units.md). Номер — при написании через skill `new-adr`.
+- [ADR-0019](../adr/0019-detect-corridor-incidents-in-the-worker.md) — детектор в Worker, модель `incidents`, Digitraffic confirm только для HSL; outbox/dedup — этап 5.4. Опираемся на [ADR-0009](../adr/0009-build-a-modular-monolith-with-four-deployable-units.md).
 
 ## Решения (утверждены 2026-11-30)
 

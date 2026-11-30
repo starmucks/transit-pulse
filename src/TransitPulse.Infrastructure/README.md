@@ -27,3 +27,5 @@
   **`incidents`** is a draft hypertable for the stage 5.3 detector (no writer yet).
 - **Digitraffic traffic announcements** are archived by the Ingestor as feed `digitraffic-traffic` (raw GeoJSON).
   `DigitrafficTrafficMessageReader` parses FeatureCollections for the stage 5.3 incident detector (no separate service).
+- **`incidents`** (hypertable by `started_at`) is filled by the Worker corridor detector: `RouteDelaySampleReader` +
+  Domain rules + optional Digitraffic confirm for `hsl`, then `IncidentStore` upsert (ADR-0019).
