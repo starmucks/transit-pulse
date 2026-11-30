@@ -22,3 +22,6 @@
   `VehicleGeoStore` keeps the hot map layer: GEO `transitpulse:geo:{feedId}` plus hash `transitpulse:vehicle:{feedId}:{vehicleId}`
   (TTL 120 s). Thinning and write order are ADR-0015. `VehicleViewportReader` GEOSEARCHes a bbox, joins hashes, and
   drops members without a live hash (SignalR map tick, ADR-0017).
+- **`anomaly_events` stores bunching from `events.anomaly`** (hypertable by `confirmed_at`, PK `(id, confirmed_at)`,
+  compress 7 d / retention 90 d). `AnomalyEventStore` uses the same advisory-lock delete+insert window as stop events.
+  **`incidents`** is a draft hypertable for the stage 5.3 detector (no writer yet).
