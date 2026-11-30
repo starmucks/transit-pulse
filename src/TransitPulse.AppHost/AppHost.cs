@@ -103,6 +103,8 @@ builder.AddProject<Projects.TransitPulse_Worker>("worker")
     .WithEnvironment("Kafka__StopEventsAutoOffsetReset", "Latest")
     .WithEnvironment("Kafka__PositionsGroupId", "transitpulse-worker-positions-aspire")
     .WithEnvironment("Kafka__PositionsAutoOffsetReset", "Latest")
+    .WithEnvironment("Kafka__AnomalyGroupId", "transitpulse-worker-anomaly-events-aspire")
+    .WithEnvironment("Kafka__AnomalyAutoOffsetReset", "Latest")
     .WaitFor(database)
     .WaitFor(redpanda)
     .WaitFor(redis);
