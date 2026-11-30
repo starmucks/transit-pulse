@@ -3,11 +3,13 @@ using Npgsql;
 using StackExchange.Redis;
 using TransitPulse.Infrastructure.Anomalies;
 using TransitPulse.Infrastructure.Gtfs;
+using TransitPulse.Infrastructure.Incidents;
 using TransitPulse.Infrastructure.Positions;
 using TransitPulse.Infrastructure.Redis;
 using TransitPulse.Infrastructure.StopEvents;
 using TransitPulse.Worker;
 using TransitPulse.Worker.Gtfs;
+using TransitPulse.Worker.Incidents;
 using TransitPulse.Worker.Kafka;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -60,17 +62,28 @@ builder.Services.AddOptions<PositionSinkOptions>()
     .Validate(o => o.GeoAttributeTtl > TimeSpan.Zero, "PositionSink:GeoAttributeTtl must be positive.")
     .ValidateOnStart();
 builder.Services.AddSingleton(provider => new GtfsImporter(provider.GetRequiredService<NpgsqlDataSource>()));
+builder.Services.AddOptions<IncidentDetectionOptions>()
+    .BindConfiguration(IncidentDetectionOptions.SectionName)
+    .Validate(o => o.Interval > TimeSpan.Zero, "IncidentDetection:Interval must be positive.")
+    .Validate(o => o.Window > TimeSpan.Zero, "IncidentDetection:Window must be positive.")
+    .Validate(o => o.BaselineLookbackDays > 0, "IncidentDetection:BaselineLookbackDays must be positive.")
+    .Validate(o => o.MinElevatedRoutes >= 2, "IncidentDetection:MinElevatedRoutes must be ≥ 2.")
+    .ValidateOnStart();
 builder.Services.AddSingleton<StopEventStore>();
 builder.Services.AddSingleton<AnomalyEventStore>();
+builder.Services.AddSingleton<IncidentStore>();
+builder.Services.AddSingleton<RouteDelaySampleReader>();
 builder.Services.AddSingleton<IVehiclePositionStore, VehiclePositionStore>();
 builder.Services.AddSingleton<IVehicleGeoStore>(provider => new VehicleGeoStore(
     provider.GetRequiredService<IConnectionMultiplexer>(),
     provider.GetRequiredService<IOptions<PositionSinkOptions>>().Value.GeoAttributeTtl));
 builder.Services.AddSingleton<PositionSinkMetrics>();
 builder.Services.AddSingleton<AnomalyEventSinkMetrics>();
+builder.Services.AddSingleton<DigitrafficAnnouncementClient>();
 builder.Services.AddHostedService<GtfsImportService>();
 builder.Services.AddHostedService<StopEventSink>();
 builder.Services.AddHostedService<AnomalyEventSink>();
 builder.Services.AddHostedService<PositionSink>();
+builder.Services.AddHostedService<IncidentDetectionService>();
 
 await builder.Build().RunAsync();
