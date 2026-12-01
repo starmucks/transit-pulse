@@ -97,6 +97,8 @@ builder.AddProject<Projects.TransitPulse_Worker>("worker")
     .WithReference(database)
     .WithReference(redis)
     .WithEnvironment("GtfsImport__SnapshotDirectory", gtfsSnapshots)
+    // Soft-required: empty keeps LoggingMessengerChannel; set AppHost user-secret Telegram:BotToken for live bot.
+    .WithEnvironment("Telegram__BotToken", builder.Configuration["Telegram:BotToken"] ?? "")
     .WithEnvironment("Kafka__BootstrapServers", kafkaHost)
     // Local Aspire demos: new groups + Latest so Redis/Postgres stay on the tip (C3 / ADR-0018).
     .WithEnvironment("Kafka__GroupId", "transitpulse-worker-stop-events-aspire-103")

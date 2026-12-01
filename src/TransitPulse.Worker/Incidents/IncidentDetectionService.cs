@@ -16,6 +16,7 @@ internal sealed partial class IncidentDetectionService(
     RouteDelaySampleReader samples,
     IncidentStore store,
     DigitrafficAnnouncementClient digitraffic,
+    IncidentAlertFanout alertFanout,
     TimeProvider timeProvider,
     ILogger<IncidentDetectionService> logger) : BackgroundService
 {
@@ -92,7 +93,22 @@ internal sealed partial class IncidentDetectionService(
                         now,
                         confirmation.Title,
                         confirmation.Summary,
-                        confirmation.DigitrafficMessageId),
+                        confirmation.DigitrafficMessageId,
+                        candidate.MeanDelaySec,
+                        candidate.RouteIds),
+                    stoppingToken);
+                await alertFanout.EnqueueMatchesAsync(
+                    new IncidentAlert(
+                        candidate.Id,
+                        candidate.FeedId,
+                        candidate.RouteIds,
+                        candidate.Lon,
+                        candidate.Lat,
+                        candidate.StartedAt,
+                        candidate.MeanDelaySec,
+                        confirmation.Title,
+                        confirmation.Summary,
+                        confirmation.Status),
                     stoppingToken);
                 LogIncident(candidate.FeedId, candidate.Id, confirmation.Status, candidate.RouteIds.Count);
             }

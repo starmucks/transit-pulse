@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using Npgsql;
 using StackExchange.Redis;
+using Telegram.Bot;
 using TransitPulse.Domain;
 using TransitPulse.Infrastructure.Alerts;
 using TransitPulse.Infrastructure.Anomalies;
@@ -96,6 +97,10 @@ builder.Services.AddOptions<AlertDispatchOptions>()
     .Validate(o => o.MaxAttempts > 0, "AlertDispatch:MaxAttempts must be positive.")
     .ValidateOnStart();
 builder.Services.AddSingleton<AlertOutboxStore>();
+builder.Services.AddSingleton<AlertSubscriptionStore>();
+builder.Services.AddSingleton<GtfsStopCoordinateReader>();
+builder.Services.AddSingleton<GtfsRouteIdResolver>();
+builder.Services.AddSingleton<IncidentAlertFanout>();
 builder.Services.AddSingleton(provider =>
 {
     var options = provider.GetRequiredService<IOptions<AlertDispatchOptions>>().Value;
@@ -104,7 +109,21 @@ builder.Services.AddSingleton(provider =>
         options.ProcessingLease,
         options.DedupTtl);
 });
-builder.Services.AddSingleton<IMessengerChannel, LoggingMessengerChannel>();
+builder.Services.AddOptions<TelegramOptions>()
+    .BindConfiguration(TelegramOptions.SectionName)
+    .ValidateOnStart();
+var telegramToken = builder.Configuration[$"{TelegramOptions.SectionName}:BotToken"];
+if (!string.IsNullOrWhiteSpace(telegramToken))
+{
+    builder.Services.AddSingleton<ITelegramBotClient>(_ => new TelegramBotClient(telegramToken));
+    builder.Services.AddSingleton<IMessengerChannel, TelegramMessengerChannel>();
+    builder.Services.AddHostedService<TelegramBotService>();
+}
+else
+{
+    builder.Services.AddSingleton<IMessengerChannel, LoggingMessengerChannel>();
+}
+
 builder.Services.AddSingleton<AlertDispatcher>();
 builder.Services.AddHostedService<GtfsImportService>();
 builder.Services.AddHostedService<StopEventSink>();
