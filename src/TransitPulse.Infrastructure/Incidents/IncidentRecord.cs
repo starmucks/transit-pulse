@@ -11,6 +11,8 @@ namespace TransitPulse.Infrastructure.Incidents;
 /// <param name="Title">Short operator title.</param>
 /// <param name="Summary">Longer explanation.</param>
 /// <param name="DigitrafficMessageId">Matched Digitraffic situation id when confirmed.</param>
+/// <param name="MeanDelaySec">Mean delay across elevated observations (alert matching).</param>
+/// <param name="RouteIds">Elevated route ids in the corridor cluster.</param>
 public sealed record IncidentRecord(
     string Id,
     string FeedId,
@@ -21,4 +23,6 @@ public sealed record IncidentRecord(
     DateTimeOffset UpdatedAt,
     string Title,
     string Summary,
-    string? DigitrafficMessageId);
+    string? DigitrafficMessageId,
+    double MeanDelaySec,
+    IReadOnlyList<string> RouteIds);

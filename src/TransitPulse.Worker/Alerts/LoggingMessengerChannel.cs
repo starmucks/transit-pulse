@@ -3,8 +3,8 @@ using TransitPulse.Domain;
 namespace TransitPulse.Worker.Alerts;
 
 /// <summary>
-/// Stand-in <see cref="IMessengerChannel"/> until stage 5.5 wires Telegram. Logs the payload so Aspire demos show
-/// that the outbox path ran without requiring a BotFather token.
+/// Fallback <see cref="IMessengerChannel"/> when <c>Telegram:BotToken</c> is empty. Logs the payload so Aspire demos
+/// show that the outbox path ran without a BotFather token.
 /// </summary>
 internal sealed partial class LoggingMessengerChannel(ILogger<LoggingMessengerChannel> logger) : IMessengerChannel
 {

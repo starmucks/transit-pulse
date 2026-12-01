@@ -8,7 +8,7 @@
 
 **Закрываемые цели брифа:** C4 (алерты не дублируются — доказано тестом); продуктовая цель «инциденты на карте + Telegram». Опирается на этапы 2–4 (bunching → `events.anomaly`, stop events / delay, три города на карте).
 
-Уже есть: Processor публикует bunching в `events.anomaly`; Worker пишет GTFS / `events.stop` / `positions.enriched` / `anomaly_events` / `incidents`; Digitraffic traffic-message в архиве; outbox + Redis dedup + `IMessengerChannel` (logging stub). Нет: Telegram-бот (5.5), API и слой инцидентов на карте (5.6).
+Уже есть: Processor публикует bunching в `events.anomaly`; Worker пишет GTFS / `events.stop` / `positions.enriched` / `anomaly_events` / `incidents`; Digitraffic traffic-message в архиве; outbox + Redis dedup + `IMessengerChannel`; Telegram long poll + подписки (5.5). Нет: API и слой инцидентов на карте (5.6).
 
 ## Архитектура этапа (кратко)
 
@@ -60,11 +60,12 @@ incidents ──► API ──► web: слой карты + панель опе
 **Готово, когда:** тест доказывает, что повторная доставка одного события не порождает второе уведомление (C4).
 
 ### 5.5 Telegram-бот: подписки и доставка (#123)
-- [ ] Бот (`Telegram.Bot`): подписка на линию / остановку / дни / окно / порог задержки.
-- [ ] Доставка уведомлений об инцидентах через канал из 5.4; long polling в Aspire; токен — user-secrets.
-- [ ] Регистрация в AppHost без обязательного публичного URL.
+- [x] Бот (`Telegram.Bot`): подписка на линию / остановку / дни / окно / порог задержки.
+- [x] Доставка уведомлений об инцидентах через канал из 5.4; long polling в Aspire; токен — user-secrets.
+- [x] Регистрация в AppHost без обязательного публичного URL.
 
 **Готово, когда:** локально: подписаться → получить уведомление на инцидент (или синтетическое событие в тесте e2e).
+- ✅ Синтетический e2e: `IncidentAlertFanoutTests` — подписка → один outbox row с C4 dedup key; matcher unit-тесты.
 
 ### 5.6 API, слой на карте, панель оператора (#124)
 - [ ] REST `…/incidents` (feed-scoped, bbox или активные); без нового сервиса.

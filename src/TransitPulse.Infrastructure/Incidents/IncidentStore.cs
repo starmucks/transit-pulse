@@ -44,8 +44,9 @@ public sealed class IncidentStore(NpgsqlDataSource dataSource)
         await using (var insert = new NpgsqlCommand(
             """
             INSERT INTO public.incidents (
-                id, feed_id, status, lon, lat, started_at, updated_at, title, summary, digitraffic_message_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                id, feed_id, status, lon, lat, started_at, updated_at, title, summary, digitraffic_message_id,
+                mean_delay_sec, route_ids)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             """,
             connection,
             transaction))
@@ -60,6 +61,8 @@ public sealed class IncidentStore(NpgsqlDataSource dataSource)
             insert.Parameters.Add(new NpgsqlParameter { Value = incident.Title });
             insert.Parameters.Add(new NpgsqlParameter { Value = incident.Summary });
             insert.Parameters.Add(new NpgsqlParameter { Value = (object?)incident.DigitrafficMessageId ?? DBNull.Value });
+            insert.Parameters.Add(new NpgsqlParameter { Value = incident.MeanDelaySec });
+            insert.Parameters.Add(new NpgsqlParameter { Value = incident.RouteIds.ToArray() });
             await insert.ExecuteNonQueryAsync(cancellationToken);
         }
 

@@ -24,7 +24,9 @@ public sealed class IncidentStoreTests(PostgresFixture postgres) : IClassFixture
             started.AddMinutes(1),
             "Corridor delay",
             "summary",
-            DigitrafficMessageId: null);
+            DigitrafficMessageId: null,
+            MeanDelaySec: 240,
+            RouteIds: ["1009", "55"]);
         var repeat = first with
         {
             Status = "confirmed",
