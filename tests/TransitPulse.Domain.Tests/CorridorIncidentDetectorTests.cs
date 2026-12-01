@@ -58,6 +58,81 @@ public sealed class CorridorIncidentDetectorTests
     }
 
     [Fact]
+    public void Detect_does_not_use_absolute_floor_when_baseline_is_rich()
+    {
+        var window = new List<RouteDelayObservation>();
+        // Mean 400 ≥ AbsoluteDelaySec, but z vs 390/50 = 0.2 < MinZScore.
+        AddRoute(window, "hsl", "1009", lon: 24.94, lat: 60.17, delay: 400, count: 4);
+        AddRoute(window, "hsl", "55", lon: 24.945, lat: 60.172, delay: 400, count: 4);
+        var baselines = new RouteDelayBaseline[]
+        {
+            new("hsl", "1009", MeanDelaySec: 390, StdDevDelaySec: 50, SampleCount: 40),
+            new("hsl", "55", MeanDelaySec: 390, StdDevDelaySec: 50, SampleCount: 40),
+        };
+
+        Assert.Empty(CorridorIncidentDetector.Detect(window, baselines, _options, _windowStart));
+    }
+
+    [Fact]
+    public void Detect_keeps_the_same_id_when_window_start_slides_inside_one_slot()
+    {
+        var window = new List<RouteDelayObservation>();
+        AddRoute(window, "hsl", "1009", lon: 24.94, lat: 60.17, delay: 400, count: 4);
+        AddRoute(window, "hsl", "55", lon: 24.945, lat: 60.172, delay: 380, count: 4);
+
+        var first = Assert.Single(
+            CorridorIncidentDetector.Detect(window, baselines: [], _options, _windowStart));
+        var second = Assert.Single(
+            CorridorIncidentDetector.Detect(window, baselines: [], _options, _windowStart.AddMinutes(10)));
+
+        Assert.Equal(first.Id, second.Id);
+        Assert.Equal("hsl/1009+55/20261130T1200Z", first.Id);
+    }
+
+    [Fact]
+    public void Detect_changes_id_when_window_start_crosses_the_id_slot()
+    {
+        var window = new List<RouteDelayObservation>();
+        AddRoute(window, "hsl", "1009", lon: 24.94, lat: 60.17, delay: 400, count: 4);
+        AddRoute(window, "hsl", "55", lon: 24.945, lat: 60.172, delay: 380, count: 4);
+
+        var first = Assert.Single(
+            CorridorIncidentDetector.Detect(window, baselines: [], _options, _windowStart));
+        var later = Assert.Single(
+            CorridorIncidentDetector.Detect(window, baselines: [], _options, _windowStart.AddMinutes(15)));
+
+        Assert.NotEqual(first.Id, later.Id);
+        Assert.Equal("hsl/1009+55/20261130T1215Z", later.Id);
+    }
+
+    [Fact]
+    public void Detect_ignores_many_samples_from_one_vehicle()
+    {
+        var window = new List<RouteDelayObservation>();
+        // Warm thinning can yield ≥3 samples from a single vehicle; that must not elevate the route.
+        AddRoute(window, "hsl", "1009", lon: 24.94, lat: 60.17, delay: 400, count: 6, distinctVehicles: 1);
+        AddRoute(window, "hsl", "55", lon: 24.945, lat: 60.172, delay: 400, count: 6, distinctVehicles: 1);
+
+        Assert.Empty(CorridorIncidentDetector.Detect(window, baselines: [], _options, _windowStart));
+    }
+
+    [Fact]
+    public void Detect_merges_a_chain_of_nearby_routes_with_single_linkage()
+    {
+        // A near B, B near C, A far from C — seed-only clustering would drop C; single-linkage keeps all three.
+        var window = new List<RouteDelayObservation>();
+        AddRoute(window, "hsl", "1009", lon: 24.940, lat: 60.170, delay: 400, count: 3);
+        AddRoute(window, "hsl", "55", lon: 24.955, lat: 60.175, delay: 400, count: 3);
+        AddRoute(window, "hsl", "22", lon: 24.970, lat: 60.180, delay: 400, count: 3);
+
+        var options = new CorridorIncidentOptions { MaxCentroidDistanceKm = 1.2 };
+        var incident = Assert.Single(
+            CorridorIncidentDetector.Detect(window, baselines: [], options, _windowStart));
+
+        Assert.Equal(["1009", "22", "55"], incident.RouteIds);
+    }
+
+    [Fact]
     public void Confirm_marks_helsinki_confirmed_when_announcement_is_near()
     {
         var incident = new CorridorIncident(
@@ -92,6 +167,25 @@ public sealed class CorridorIncidentDetectorTests
         Assert.Null(result.DigitrafficMessageId);
     }
 
+    [Fact]
+    public void Confirm_leaves_helsinki_unconfirmed_when_announcement_is_too_old_or_has_no_point()
+    {
+        var incident = new CorridorIncident(
+            "id", "hsl", ["1009", "55"], 24.94, 60.17, _windowStart, MeanDelaySec: 400, MaxZScore: 3);
+        var now = _windowStart.AddHours(1);
+        var announcements = new TrafficAnnouncementRef[]
+        {
+            new("GUID-OLD", 24.94, 60.17, now - TimeSpan.FromHours(7), "Stale"),
+            new("GUID-NULL", null, null, now - TimeSpan.FromMinutes(5), "No geometry"),
+        };
+
+        var result = IncidentConfirmation.Confirm(
+            incident, announcements, now, maxDistanceKm: 3, maxAge: TimeSpan.FromHours(6));
+
+        Assert.Equal(IncidentStatuses.Unconfirmed, result.Status);
+        Assert.Null(result.DigitrafficMessageId);
+    }
+
     private static void AddRoute(
         List<RouteDelayObservation> window,
         string feedId,
@@ -99,12 +193,15 @@ public sealed class CorridorIncidentDetectorTests
         double lon,
         double lat,
         int delay,
-        int count)
+        int count,
+        int? distinctVehicles = null)
     {
+        var vehicles = Math.Max(1, distinctVehicles ?? count);
         for (var i = 0; i < count; i++)
         {
+            var vehicleId = $"{routeId}-v{i % vehicles}";
             window.Add(new RouteDelayObservation(
-                feedId, routeId, lon, lat, delay, _windowStart.AddMinutes(i)));
+                feedId, routeId, vehicleId, lon, lat, delay, _windowStart.AddMinutes(i)));
         }
     }
 }

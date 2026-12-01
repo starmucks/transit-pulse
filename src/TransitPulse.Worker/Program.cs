@@ -68,6 +68,7 @@ builder.Services.AddOptions<IncidentDetectionOptions>()
     .Validate(o => o.Window > TimeSpan.Zero, "IncidentDetection:Window must be positive.")
     .Validate(o => o.BaselineLookbackDays > 0, "IncidentDetection:BaselineLookbackDays must be positive.")
     .Validate(o => o.MinElevatedRoutes >= 2, "IncidentDetection:MinElevatedRoutes must be ≥ 2.")
+    .Validate(o => o.IdSlot > TimeSpan.Zero, "IncidentDetection:IdSlot must be positive.")
     .ValidateOnStart();
 builder.Services.AddSingleton<StopEventStore>();
 builder.Services.AddSingleton<AnomalyEventStore>();

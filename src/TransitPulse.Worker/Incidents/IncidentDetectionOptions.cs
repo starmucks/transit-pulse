@@ -27,7 +27,7 @@ internal sealed class IncidentDetectionOptions
     /// <summary>Minimum baseline samples before z-score is used.</summary>
     public int MinBaselineSamples { get; set; } = 20;
 
-    /// <summary>Minimum observations per route in the window.</summary>
+    /// <summary>Minimum distinct vehicles per route in the window.</summary>
     public int MinObservationsPerRoute { get; set; } = 3;
 
     /// <summary>Maximum distance between elevated route centroids (km).</summary>
@@ -35,6 +35,9 @@ internal sealed class IncidentDetectionOptions
 
     /// <summary>Minimum elevated routes in a cluster.</summary>
     public int MinElevatedRoutes { get; set; } = 2;
+
+    /// <summary>UTC bucket for deterministic incident ids (see <c>CorridorIncidentOptions.IdSlot</c>).</summary>
+    public TimeSpan IdSlot { get; set; } = TimeSpan.FromMinutes(15);
 
     /// <summary>Maximum Digitraffic announcement distance from the corridor centroid (km).</summary>
     public double DigitrafficMaxDistanceKm { get; set; } = 3.0;

@@ -45,11 +45,12 @@ incidents ──► API ──► web: слой карты + панель опе
 **Готово, когда:** на Aspire за час появляются файлы архива traffic-message; тест на фикстуре зелёный.
 
 ### 5.3 Детектор инцидентов в Worker (#121)
-- [ ] Правила + z-score задержки на участке/час + корреляция нескольких линий в одной точке → запись в `incidents`.
-- [ ] Подтверждение кандидатов сообщениями Digitraffic для `hsl` (статус confirmed / unconfirmed).
-- [ ] Unit-тесты на фикстурах; ADR этапа (модель инцидента, размещение в Worker).
+- [x] Правила + z-score задержки на участке/час + корреляция нескольких линий в одной точке → запись в `incidents`.
+- [x] Подтверждение кандидатов сообщениями Digitraffic для `hsl` (статус confirmed / unconfirmed).
+- [x] Unit-тесты на фикстурах; ADR этапа (модель инцидента, размещение в Worker).
 
 **Готово, когда:** на live или replay HSL есть ≥ 1 инцидент (confirmed или честно unconfirmed); метод и пороги зафиксированы в PR / benchmarks при необходимости.
+- ✅ 2026-12-01 Aspire: `hsl/e53a+e53b/20261201T1900Z` → `unconfirmed` (warm seed; live Kafka — Redpanda SIGSEGV). Id-slot / absolute-only-thin / distinct vehicles / single-linkage — `fix/stage-5-review-debts`.
 
 ### 5.4 Канал алертов: IMessengerChannel, dedup, outbox (#122)
 - [ ] Интерфейс `IMessengerChannel`; бизнес-логика подписок отделена от транспорта мессенджера.

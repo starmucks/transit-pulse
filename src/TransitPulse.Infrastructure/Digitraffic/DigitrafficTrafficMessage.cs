@@ -6,8 +6,8 @@ namespace TransitPulse.Infrastructure.Digitraffic;
 /// <param name="SituationId">Stable id of the situation, e.g. <c>GUID50474279</c>.</param>
 /// <param name="SituationType">Announcement class from the API, e.g. <c>TRAFFIC_ANNOUNCEMENT</c>.</param>
 /// <param name="TrafficAnnouncementType">Subtype when present (accident report, general, …); otherwise null.</param>
-/// <param name="Lon">WGS84 longitude of the feature geometry when it is a Point; otherwise null.</param>
-/// <param name="Lat">WGS84 latitude of the feature geometry when it is a Point; otherwise null.</param>
+/// <param name="Lon">WGS84 longitude from Point / LineString / MultiLineString (representative); otherwise null.</param>
+/// <param name="Lat">WGS84 latitude from Point / LineString / MultiLineString (representative); otherwise null.</param>
 /// <param name="Title">Title of the first Finnish (or first available) announcement text.</param>
 /// <param name="ReleaseTime">When Digitraffic released this version; UTC.</param>
 /// <param name="Version">Message version number from Digitraffic.</param>
@@ -111,7 +111,7 @@ public static class DigitrafficTrafficMessageReader
             announcementType = subtype.GetString();
         }
 
-        ReadPoint(feature, out var lon, out var lat);
+        ReadGeometry(feature, out var lon, out var lat);
         var title = ReadTitle(properties);
 
         message = new DigitrafficTrafficMessage(
@@ -126,7 +126,11 @@ public static class DigitrafficTrafficMessageReader
         return true;
     }
 
-    private static void ReadPoint(JsonElement feature, out double? lon, out double? lat)
+    /// <summary>
+    /// Picks a representative WGS84 point for confirm distance checks: Point as-is; LineString / MultiLineString /
+    /// MultiPoint as the average of vertices (capped) so road corridors near a delay centroid can still match.
+    /// </summary>
+    private static void ReadGeometry(JsonElement feature, out double? lon, out double? lat)
     {
         lon = null;
         lat = null;
@@ -138,23 +142,132 @@ public static class DigitrafficTrafficMessageReader
 
         if (!geometry.TryGetProperty("type", out var geometryType)
             || geometryType.ValueKind != JsonValueKind.String
-            || !string.Equals(geometryType.GetString(), "Point", StringComparison.Ordinal))
+            || !geometry.TryGetProperty("coordinates", out var coordinates)
+            || coordinates.ValueKind != JsonValueKind.Array)
         {
             return;
         }
 
-        if (!geometry.TryGetProperty("coordinates", out var coordinates)
-            || coordinates.ValueKind != JsonValueKind.Array
-            || coordinates.GetArrayLength() < 2)
+        switch (geometryType.GetString())
         {
-            return;
+            case "Point":
+                TryReadPosition(coordinates, out lon, out lat);
+                return;
+            case "MultiPoint":
+            case "LineString":
+                TryAveragePositions(coordinates, out lon, out lat);
+                return;
+            case "MultiLineString":
+                TryAverageLinePositions(coordinates, out lon, out lat);
+                return;
+            default:
+                return;
+        }
+    }
+
+    private static bool TryReadPosition(JsonElement coordinates, out double? lon, out double? lat)
+    {
+        lon = null;
+        lat = null;
+        if (coordinates.ValueKind != JsonValueKind.Array || coordinates.GetArrayLength() < 2)
+        {
+            return false;
         }
 
         if (coordinates[0].TryGetDouble(out var x) && coordinates[1].TryGetDouble(out var y))
         {
             lon = x;
             lat = y;
+            return true;
         }
+
+        return false;
+    }
+
+    private static void TryAveragePositions(JsonElement positions, out double? lon, out double? lat)
+    {
+        lon = null;
+        lat = null;
+        if (positions.ValueKind != JsonValueKind.Array || positions.GetArrayLength() == 0)
+        {
+            return;
+        }
+
+        double sumLon = 0;
+        double sumLat = 0;
+        var count = 0;
+        const int maxVertices = 64;
+        foreach (var position in positions.EnumerateArray())
+        {
+            if (!TryReadPosition(position, out var x, out var y) || x is null || y is null)
+            {
+                continue;
+            }
+
+            sumLon += x.Value;
+            sumLat += y.Value;
+            count++;
+            if (count >= maxVertices)
+            {
+                break;
+            }
+        }
+
+        if (count == 0)
+        {
+            return;
+        }
+
+        lon = sumLon / count;
+        lat = sumLat / count;
+    }
+
+    private static void TryAverageLinePositions(JsonElement lines, out double? lon, out double? lat)
+    {
+        lon = null;
+        lat = null;
+        if (lines.ValueKind != JsonValueKind.Array || lines.GetArrayLength() == 0)
+        {
+            return;
+        }
+
+        double sumLon = 0;
+        double sumLat = 0;
+        var count = 0;
+        const int maxVertices = 64;
+        foreach (var line in lines.EnumerateArray())
+        {
+            if (line.ValueKind != JsonValueKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var position in line.EnumerateArray())
+            {
+                if (!TryReadPosition(position, out var x, out var y) || x is null || y is null)
+                {
+                    continue;
+                }
+
+                sumLon += x.Value;
+                sumLat += y.Value;
+                count++;
+                if (count >= maxVertices)
+                {
+                    lon = sumLon / count;
+                    lat = sumLat / count;
+                    return;
+                }
+            }
+        }
+
+        if (count == 0)
+        {
+            return;
+        }
+
+        lon = sumLon / count;
+        lat = sumLat / count;
     }
 
     private static string? ReadTitle(JsonElement properties)

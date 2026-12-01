@@ -18,7 +18,7 @@ public sealed class RouteDelaySampleReader(NpgsqlDataSource dataSource)
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand(
             """
-            SELECT feed_id, route_id, lon, lat, delay_sec, observed_at
+            SELECT feed_id, route_id, vehicle_id, lon, lat, delay_sec, observed_at
             FROM public.vehicle_positions
             WHERE observed_at >= $1
               AND observed_at < $2
@@ -36,10 +36,11 @@ public sealed class RouteDelaySampleReader(NpgsqlDataSource dataSource)
             samples.Add(new RouteDelayObservation(
                 reader.GetString(0),
                 reader.GetString(1),
-                reader.GetDouble(2),
+                reader.GetString(2),
                 reader.GetDouble(3),
-                reader.GetInt32(4),
-                reader.GetFieldValue<DateTimeOffset>(5)));
+                reader.GetDouble(4),
+                reader.GetInt32(5),
+                reader.GetFieldValue<DateTimeOffset>(6)));
         }
 
         return samples;

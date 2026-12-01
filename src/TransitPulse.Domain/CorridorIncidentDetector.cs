@@ -5,6 +5,7 @@ namespace TransitPulse.Domain;
 /// <summary>One warm position sample used by the corridor incident detector.</summary>
 /// <param name="FeedId">Source feed, e.g. <c>hsl</c>.</param>
 /// <param name="RouteId">GTFS <c>route_id</c>.</param>
+/// <param name="VehicleId">Vehicle identity within the feed (for distinct-vehicle thresholds).</param>
 /// <param name="Lon">WGS84 longitude.</param>
 /// <param name="Lat">WGS84 latitude.</param>
 /// <param name="DelaySec">Schedule delay in seconds (positive = late).</param>
@@ -12,6 +13,7 @@ namespace TransitPulse.Domain;
 public readonly record struct RouteDelayObservation(
     string FeedId,
     string RouteId,
+    string VehicleId,
     double Lon,
     double Lat,
     int DelaySec,
@@ -36,7 +38,9 @@ public sealed class CorridorIncidentOptions
     /// <summary>Minimum mean delay (seconds) before a route can be elevated.</summary>
     public int MinMeanDelaySec { get; init; } = 180;
 
-    /// <summary>Absolute mean delay (seconds) used when the baseline is too thin for a z-score.</summary>
+    /// <summary>
+    /// Absolute mean delay (seconds) used only when the baseline is too thin for a z-score (ADR-0019).
+    /// </summary>
     public int AbsoluteDelaySec { get; init; } = 300;
 
     /// <summary>Minimum z-score of current mean vs baseline mean when the baseline is usable.</summary>
@@ -45,7 +49,7 @@ public sealed class CorridorIncidentOptions
     /// <summary>Minimum baseline samples before z-score is trusted.</summary>
     public int MinBaselineSamples { get; init; } = 20;
 
-    /// <summary>Minimum distinct vehicles (approximated by observation count) on a route in the window.</summary>
+    /// <summary>Minimum distinct vehicles on a route in the window (not raw thinned sample count).</summary>
     public int MinObservationsPerRoute { get; init; } = 3;
 
     /// <summary>Maximum distance between elevated route centroids that still forms one corridor (km).</summary>
@@ -53,6 +57,12 @@ public sealed class CorridorIncidentOptions
 
     /// <summary>Minimum elevated routes in a cluster to open an incident.</summary>
     public int MinElevatedRoutes { get; init; } = 2;
+
+    /// <summary>
+    /// UTC bucket for the deterministic incident id. Sliding <c>windowStart</c> is floored to this slot so the same
+    /// corridor keeps one id across detector ticks (upsert / alert dedup).
+    /// </summary>
+    public TimeSpan IdSlot { get; init; } = TimeSpan.FromMinutes(15);
 }
 
 /// <summary>A multi-route delay corridor candidate before Digitraffic confirmation.</summary>
@@ -106,7 +116,11 @@ public static class CorridorIncidentDetector
             foreach (var routeGroup in feedGroup.GroupBy(o => o.RouteId, StringComparer.Ordinal))
             {
                 var samples = routeGroup.ToList();
-                if (samples.Count < options.MinObservationsPerRoute)
+                var vehicleCount = samples
+                    .Select(s => s.VehicleId)
+                    .Distinct(StringComparer.Ordinal)
+                    .Count();
+                if (vehicleCount < options.MinObservationsPerRoute)
                 {
                     continue;
                 }
@@ -118,17 +132,19 @@ public static class CorridorIncidentDetector
                 }
 
                 var z = 0d;
-                var elevatedByZ = false;
-                if (baselineByRoute.TryGetValue((feedGroup.Key, routeGroup.Key), out var baseline)
+                var hasRichBaseline = baselineByRoute.TryGetValue((feedGroup.Key, routeGroup.Key), out var baseline)
                     && baseline.SampleCount >= options.MinBaselineSamples
-                    && baseline.StdDevDelaySec > 1e-6)
+                    && baseline.StdDevDelaySec > 1e-6;
+                if (hasRichBaseline)
                 {
+                    // ADR-0019: with a usable baseline, only z-score elevates — not the absolute floor.
                     z = (mean - baseline.MeanDelaySec) / baseline.StdDevDelaySec;
-                    elevatedByZ = z >= options.MinZScore;
+                    if (z < options.MinZScore)
+                    {
+                        continue;
+                    }
                 }
-
-                var elevatedByAbsolute = mean >= options.AbsoluteDelaySec;
-                if (!elevatedByZ && !elevatedByAbsolute)
+                else if (mean < options.AbsoluteDelaySec)
                 {
                     continue;
                 }
@@ -138,7 +154,7 @@ public static class CorridorIncidentDetector
                     samples.Average(s => s.Lon),
                     samples.Average(s => s.Lat),
                     mean,
-                    elevatedByZ ? z : 0d,
+                    hasRichBaseline ? z : 0d,
                     samples.Count));
             }
 
@@ -165,12 +181,22 @@ public static class CorridorIncidentDetector
             var seed = remaining[0];
             var cluster = new List<ElevatedRoute> { seed };
             remaining.RemoveAt(0);
-            for (var i = remaining.Count - 1; i >= 0; i--)
+            // Single-linkage: grow until no remaining route is within MaxCentroidDistanceKm of any member.
+            var grew = true;
+            while (grew)
             {
-                if (HaversineKm(seed.Lon, seed.Lat, remaining[i].Lon, remaining[i].Lat) <= options.MaxCentroidDistanceKm)
+                grew = false;
+                for (var i = remaining.Count - 1; i >= 0; i--)
                 {
-                    cluster.Add(remaining[i]);
-                    remaining.RemoveAt(i);
+                    var candidate = remaining[i];
+                    if (cluster.Any(member =>
+                            HaversineKm(member.Lon, member.Lat, candidate.Lon, candidate.Lat)
+                            <= options.MaxCentroidDistanceKm))
+                    {
+                        cluster.Add(candidate);
+                        remaining.RemoveAt(i);
+                        grew = true;
+                    }
                 }
             }
 
@@ -186,11 +212,25 @@ public static class CorridorIncidentDetector
             var meanDelay = cluster.Sum(c => c.MeanDelaySec * c.ObservationCount) / totalObs;
             var maxZ = cluster.Max(c => c.ZScore);
             var routeIds = cluster.Select(c => c.RouteId).ToArray();
+            var slot = FloorToUtcSlot(windowStart, options.IdSlot);
             var id = string.Create(
                 CultureInfo.InvariantCulture,
-                $"{feedId}/{string.Join('+', routeIds)}/{windowStart.UtcDateTime:yyyyMMddTHHmm}Z");
+                $"{feedId}/{string.Join('+', routeIds)}/{slot.UtcDateTime:yyyyMMddTHHmm}Z");
             yield return new CorridorIncident(id, feedId, routeIds, lon, lat, windowStart, meanDelay, maxZ);
         }
+    }
+
+    /// <summary>Floors a timestamp to a UTC slot so incident ids stay stable across sliding windows.</summary>
+    public static DateTimeOffset FloorToUtcSlot(DateTimeOffset value, TimeSpan slot)
+    {
+        if (slot <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(slot), slot, "Id slot must be positive.");
+        }
+
+        var utcTicks = value.UtcDateTime.Ticks;
+        var floored = new DateTime(utcTicks - (utcTicks % slot.Ticks), DateTimeKind.Utc);
+        return new DateTimeOffset(floored);
     }
 
     /// <summary>Great-circle distance in kilometres between two WGS84 points.</summary>
