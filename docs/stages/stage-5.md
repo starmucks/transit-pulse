@@ -8,7 +8,7 @@
 
 **Закрываемые цели брифа:** C4 (алерты не дублируются — доказано тестом); продуктовая цель «инциденты на карте + Telegram». Опирается на этапы 2–4 (bunching → `events.anomaly`, stop events / delay, три города на карте).
 
-Уже есть: Processor публикует bunching в `events.anomaly`; Worker пишет GTFS / `events.stop` / `positions.enriched`; сырой архив `hsl-alerts` / `mbta-alerts` / `entur-sky-sx` без продукта. Нет: sink аномалий, таблиц инцидентов, Digitraffic, детектора, Telegram/outbox, API и слоя на карте.
+Уже есть: Processor публикует bunching в `events.anomaly`; Worker пишет GTFS / `events.stop` / `positions.enriched` / `anomaly_events` / `incidents`; Digitraffic traffic-message в архиве; outbox + Redis dedup + `IMessengerChannel` (logging stub). Нет: Telegram-бот (5.5), API и слой инцидентов на карте (5.6).
 
 ## Архитектура этапа (кратко)
 
@@ -53,9 +53,9 @@ incidents ──► API ──► web: слой карты + панель опе
 - ✅ 2026-12-01 Aspire: `hsl/e53a+e53b/20261201T1900Z` → `unconfirmed` (warm seed; live Kafka — Redpanda SIGSEGV). Id-slot / absolute-only-thin / distinct vehicles / single-linkage — `fix/stage-5-review-debts`.
 
 ### 5.4 Канал алертов: IMessengerChannel, dedup, outbox (#122)
-- [ ] Интерфейс `IMessengerChannel`; бизнес-логика подписок отделена от транспорта мессенджера.
-- [ ] Дедуп исходящих: Redis `SET NX` + TTL.
-- [ ] Outbox + retry с backoff (подпись HMAC для будущего webhook — контракт готов).
+- [x] Интерфейс `IMessengerChannel`; бизнес-логика подписок отделена от транспорта мессенджера.
+- [x] Дедуп исходящих: Redis `SET NX` + TTL.
+- [x] Outbox + retry с backoff (подпись HMAC для будущего webhook — контракт готов).
 
 **Готово, когда:** тест доказывает, что повторная доставка одного события не порождает второе уведомление (C4).
 
@@ -81,7 +81,7 @@ incidents ──► API ──► web: слой карты + панель опе
 ## Критерии приёмки этапа (бриф §10)
 
 - [ ] Реальные инциденты появляются на карте (задача 5.6 + данные 5.3).
-- [ ] Повторная доставка события не порождает второе уведомление — автоматический тест (задача 5.4).
+- [x] Повторная доставка события не порождает второе уведомление — автоматический тест (задача 5.4).
 
 ## ADR этапа
 

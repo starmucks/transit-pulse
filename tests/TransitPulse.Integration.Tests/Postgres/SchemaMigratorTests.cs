@@ -19,6 +19,7 @@ public sealed class SchemaMigratorTests(PostgresFixture postgres) : IClassFixtur
         Assert.Contains("0002_stop_events", first);
         Assert.Contains("0003_warm_storage", first);
         Assert.Contains("0005_anomaly_and_incidents", first);
+        Assert.Contains("0006_alert_outbox", first);
         Assert.Empty(second);
         Assert.Equal(
             ["calendar", "calendar_dates", "routes", "shapes", "stop_times", "stops", "trips"],
@@ -27,6 +28,7 @@ public sealed class SchemaMigratorTests(PostgresFixture postgres) : IClassFixtur
         Assert.True(await TableExistsAsync(database, "public", "vehicle_positions"));
         Assert.True(await TableExistsAsync(database, "public", "anomaly_events"));
         Assert.True(await TableExistsAsync(database, "public", "incidents"));
+        Assert.True(await TableExistsAsync(database, "public", "alert_outbox"));
     }
 
     [Fact]

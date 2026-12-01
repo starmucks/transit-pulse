@@ -2,16 +2,15 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-01 · **Этап:** 5 · следующая задача — PR долгов 5.3 → **5.4** [#122](https://github.com/starmucks/transit-pulse/issues/122)
+**Обновлено:** 2026-12-01 · **Этап:** 5 · следующая задача — **5.4** [#122](https://github.com/starmucks/transit-pulse/issues/122) (в PR)
 
 ## Сделано (сессия 2026-12-01)
-- **5.1–5.3** смержены (#126–#128); долги ревью в `fix/stage-5-review-debts`.
-- Evidence 5.3 (Aspire 2026-12-01 ~19:27Z): `incidents` row `hsl/e53a+e53b/20261201T1900Z`, status **unconfirmed** (Worker detector; warm `vehicle_positions` seed — live Kafka blocked by Redpanda SIGSEGV 139).
-- **5.4** [#122](https://github.com/starmucks/transit-pulse/issues/122) — WIP в stash; не в PR.
-- Этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
+- **5.3** долги: [#129](https://github.com/starmucks/transit-pulse/pull/129) @ `2dadbc9` + evidence `hsl/e53a+e53b/20261201T1900Z` unconfirmed.
+- **5.4** [#122](https://github.com/starmucks/transit-pulse/issues/122): `IMessengerChannel` + `alert_outbox` (`SKIP LOCKED`/`sending`/lease) + Redis ownership token + C4/retry tests.
+- Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. PR `fix/stage-5-review-debts` → вернуть stash 5.4 [#122](https://github.com/starmucks/transit-pulse/issues/122) (claim/Redis ownership).
+1. Merge [#129](https://github.com/starmucks/transit-pulse/pull/129) → merge **5.4** [#122](https://github.com/starmucks/transit-pulse/issues/122) (Telegram — 5.5).
 2. Далее **5.5–5.6**: Telegram → карта ([stage-5](stages/stage-5.md)).
 3. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 

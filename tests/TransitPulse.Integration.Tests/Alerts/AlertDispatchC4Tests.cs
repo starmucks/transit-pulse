@@ -1,0 +1,178 @@
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using StackExchange.Redis;
+using TransitPulse.Domain;
+using TransitPulse.Infrastructure.Alerts;
+using TransitPulse.Infrastructure.Database;
+using TransitPulse.Integration.Tests.Postgres;
+using TransitPulse.Integration.Tests.Redis;
+using TransitPulse.Worker.Alerts;
+
+namespace TransitPulse.Integration.Tests.Alerts;
+
+/// <summary>C4: redelivery of the same alert must not produce a second messenger notification.</summary>
+public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture redis)
+    : IClassFixture<PostgresFixture>, IClassFixture<RedisFixture>, IAsyncLifetime
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private ConnectionMultiplexer? _connection;
+
+    public async ValueTask InitializeAsync() =>
+        _connection = await ConnectionMultiplexer.ConnectAsync(redis.ConnectionString);
+
+    public ValueTask DisposeAsync()
+    {
+        _connection?.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Redelivery_of_the_same_dedup_key_sends_only_one_notification()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new AlertOutboxStore(database);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        var channel = new RecordingMessengerChannel();
+        var dispatcher = CreateDispatcher(store, channel, time, TimeSpan.FromMinutes(2));
+
+        const string dedupKey = "incident:hsl/1009+55/20261130T1200Z:chat-1";
+        var dueAt = time.GetUtcNow();
+        Assert.True(await store.EnqueueAsync(dedupKey, "chat-1", "Corridor delay on 1009/55", dueAt, Ct));
+        Assert.False(await store.EnqueueAsync(dedupKey, "chat-1", "Corridor delay on 1009/55", dueAt, Ct));
+
+        Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
+        Assert.Equal(0, await dispatcher.DispatchDueAsync(Ct));
+
+        var sent = Assert.Single(channel.Sent);
+        Assert.Equal(dedupKey, sent.DedupKey);
+        Assert.Equal("chat-1", sent.Recipient);
+    }
+
+    [Fact]
+    public async Task Expired_sending_lease_with_held_redis_key_is_suppressed_not_resent()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new AlertOutboxStore(database);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        var channel = new RecordingMessengerChannel();
+        var dispatcher = CreateDispatcher(store, channel, time, TimeSpan.FromMinutes(2));
+
+        const string dedupKey = "incident:hsl/55+1009/20261130T1215Z:chat-9";
+        Assert.True(await store.EnqueueAsync(dedupKey, "chat-9", "body", time.GetUtcNow(), Ct));
+        Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
+        Assert.Single(channel.Sent);
+
+        // Crash after send/extend but before durable MarkSent: row stuck in sending with an expired lease; Redis held.
+        await using (var reset = database.CreateCommand(
+            """
+            UPDATE public.alert_outbox
+            SET status = 'sending', sent_at = NULL, lease_until = $1, next_attempt_at = $1
+            WHERE dedup_key = $2
+            """))
+        {
+            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = time.GetUtcNow().AddMinutes(-1) });
+            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+            await reset.ExecuteNonQueryAsync(Ct);
+        }
+
+        Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
+        Assert.Single(channel.Sent);
+
+        await using var status = database.CreateCommand(
+            "SELECT status FROM public.alert_outbox WHERE dedup_key = $1");
+        status.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+        Assert.Equal("suppressed", await status.ExecuteScalarAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Failed_send_releases_redis_and_retries_once()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new AlertOutboxStore(database);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        var channel = new FailOnceMessengerChannel();
+        var options = DefaultOptions(TimeSpan.FromMinutes(2));
+        options.RetryBaseDelay = TimeSpan.FromSeconds(5);
+        options.MaxAttempts = 3;
+        var dispatcher = new AlertDispatcher(
+            store,
+            new RedisAlertDedup(_connection!, options.ProcessingLease),
+            channel,
+            Options.Create(options),
+            time);
+
+        const string dedupKey = "incident:hsl/1009+55/20261130T1230Z:chat-2";
+        Assert.True(await store.EnqueueAsync(dedupKey, "chat-2", "body", time.GetUtcNow(), Ct));
+        Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
+        Assert.Empty(channel.Sent);
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
+        Assert.Single(channel.Sent);
+
+        await using var status = database.CreateCommand(
+            "SELECT status, attempt_count FROM public.alert_outbox WHERE dedup_key = $1");
+        status.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+        await using var reader = await status.ExecuteReaderAsync(Ct);
+        Assert.True(await reader.ReadAsync(Ct));
+        Assert.Equal("sent", reader.GetString(0));
+        Assert.Equal(1, reader.GetInt32(1));
+    }
+
+    private AlertDispatcher CreateDispatcher(
+        AlertOutboxStore store,
+        IMessengerChannel channel,
+        FakeTimeProvider time,
+        TimeSpan processingLease)
+    {
+        var options = DefaultOptions(processingLease);
+        return new AlertDispatcher(
+            store,
+            new RedisAlertDedup(_connection!, options.ProcessingLease),
+            channel,
+            Options.Create(options),
+            time);
+    }
+
+    private static AlertDispatchOptions DefaultOptions(TimeSpan processingLease) => new()
+    {
+        BatchSize = 10,
+        DedupTtl = TimeSpan.FromHours(24),
+        ProcessingLease = processingLease,
+        MaxAttempts = 8,
+        RetryBaseDelay = TimeSpan.FromSeconds(5),
+        RetryMaxDelay = TimeSpan.FromMinutes(15),
+    };
+
+    private sealed class RecordingMessengerChannel : IMessengerChannel
+    {
+        public List<MessengerMessage> Sent { get; } = [];
+
+        public Task SendAsync(MessengerMessage message, CancellationToken cancellationToken)
+        {
+            Sent.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FailOnceMessengerChannel : IMessengerChannel
+    {
+        private int _attempts;
+        public List<MessengerMessage> Sent { get; } = [];
+
+        public Task SendAsync(MessengerMessage message, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _attempts) == 1)
+            {
+                throw new InvalidOperationException("transient messenger failure");
+            }
+
+            Sent.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+}
