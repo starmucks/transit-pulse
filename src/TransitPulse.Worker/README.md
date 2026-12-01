@@ -6,7 +6,9 @@
   `Telegram:BotToken` is set (stage 5.5). After a successful send the dispatcher never Releases Redis
   (`EnsureDoneAfterSendAsync`); reclaim Inspects a lost claim and suppresses or requeues. Empty token keeps
   `LoggingMessengerChannel` and skips the bot host (no public webhook required). AppHost passes
-  `Telegram__BotToken` from user-secret `Telegram:BotToken`.
+  `Telegram__BotToken` from user-secret `Telegram:BotToken`. One bot token must have a single long-poller
+  (do not run two Worker replicas with the same token). `/subscribe` resolves GTFS `route_id` or unique
+  short name; stop match uses active GTFS coords within ~750 m.
 - **Schema first.** The importer and sinks call `SchemaMigrator` on start; the advisory lock serialises them.
 - **Upsert by event id** (`StopEventStore`, `AnomalyEventStore`). Kafka delivery is at-least-once, so a Processor restart
   may repeat an event; the id is deterministic and the second write must not create a second row (ADR-0014).

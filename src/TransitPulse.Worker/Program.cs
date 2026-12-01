@@ -99,6 +99,7 @@ builder.Services.AddOptions<AlertDispatchOptions>()
 builder.Services.AddSingleton<AlertOutboxStore>();
 builder.Services.AddSingleton<AlertSubscriptionStore>();
 builder.Services.AddSingleton<GtfsStopCoordinateReader>();
+builder.Services.AddSingleton<GtfsRouteIdResolver>();
 builder.Services.AddSingleton<IncidentAlertFanout>();
 builder.Services.AddSingleton(provider =>
 {

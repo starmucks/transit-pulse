@@ -6,17 +6,20 @@ using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using TransitPulse.Infrastructure.Alerts;
 using TransitPulse.Infrastructure.Database;
+using TransitPulse.Infrastructure.Gtfs;
 
 namespace TransitPulse.Worker.Alerts;
 
 /// <summary>
 /// Long-polling Telegram bot for subscription commands. Runs only when <see cref="TelegramOptions.BotToken"/> is set
-/// (no public webhook URL required).
+/// (no public webhook URL required). One bot token must have a single poller (do not run two Worker replicas with the
+/// same token).
 /// </summary>
 internal sealed partial class TelegramBotService(
     IOptions<TelegramOptions> options,
     ITelegramBotClient bot,
     AlertSubscriptionStore subscriptions,
+    GtfsRouteIdResolver routes,
     NpgsqlDataSource dataSource,
     ILogger<TelegramBotService> logger) : BackgroundService
 {
@@ -46,8 +49,19 @@ internal sealed partial class TelegramBotService(
                     cancellationToken: stoppingToken);
                 foreach (var update in updates)
                 {
+                    try
+                    {
+                        await HandleUpdateAsync(update, stoppingToken);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // Do not advance offset: Telegram will redeliver until we ack after a successful handle.
+                        LogUpdateFailed(update.Id, ex.GetType().Name, ex.Message);
+                        await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                        break;
+                    }
+
                     offset = update.Id + 1;
-                    await HandleUpdateAsync(update, stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -99,15 +113,15 @@ internal sealed partial class TelegramBotService(
 
     private async Task<string> SubscribeAsync(string chatId, string[] parts, CancellationToken cancellationToken)
     {
-        // /subscribe <feed> <route> <stop|-> <days> <HH:mm-HH:mm> <thresholdSec>
+        // /subscribe <feed> <route|short_name> <stop|-> <days> <HH:mm-HH:mm> <thresholdSec>
         if (parts.Length != 7)
         {
-            return "Usage: /subscribe <feed> <route> <stop|-> <days> <HH:mm-HH:mm> <thresholdSec>\n"
-                + "Example: /subscribe hsl 55 - 1-5 07:00-09:00 180";
+            return "Usage: /subscribe <feed> <route|short_name> <stop|-> <days> <HH:mm-HH:mm> <thresholdSec>\n"
+                + "Example: /subscribe hsl 9 - 1-5 07:00-09:00 180  (resolves HSL short name 9 → route_id 1009)";
         }
 
         var feed = parts[1];
-        var route = parts[2];
+        var routeToken = parts[2];
         var stop = parts[3] == "-" ? null : parts[3];
         if (!TryParseDays(parts[4], out var days))
         {
@@ -125,8 +139,24 @@ internal sealed partial class TelegramBotService(
             return "Threshold must be a non-negative integer (seconds).";
         }
 
-        var id = await subscriptions.UpsertAsync(chatId, feed, route, stop, days, start, end, threshold, cancellationToken);
-        return $"Subscribed ({id:N}).";
+        var resolved = await routes.ResolveAsync(feed, routeToken, cancellationToken);
+        if (resolved.Status == GtfsRouteIdResolver.ResolveStatus.NotFound)
+        {
+            return $"Unknown route '{routeToken}' for feed '{feed}' (need GTFS route_id or unique short name).";
+        }
+
+        if (resolved.Status == GtfsRouteIdResolver.ResolveStatus.Ambiguous)
+        {
+            return $"Short name '{routeToken}' matches several routes; use the GTFS route_id.";
+        }
+
+        var routeId = resolved.RouteId!;
+        var id = await subscriptions.UpsertAsync(
+            chatId, feed, routeId, stop, days, start, end, threshold, cancellationToken);
+        var resolvedNote = string.Equals(routeToken, routeId, StringComparison.Ordinal)
+            ? routeId
+            : $"{routeToken} → {routeId}";
+        return $"Subscribed ({id:N}) route {resolvedNote}.";
     }
 
     private async Task<string> ListAsync(string chatId, CancellationToken cancellationToken)
@@ -163,10 +193,12 @@ internal sealed partial class TelegramBotService(
     private static string HelpText() =>
         """
         TransitPulse alerts
-        /subscribe <feed> <route> <stop|-> <days> <HH:mm-HH:mm> <thresholdSec>
+        /subscribe <feed> <route|short_name> <stop|-> <days> <HH:mm-HH:mm> <thresholdSec>
         /list
         /unsubscribe <id>
-        Days: 1=Mon … 7=Sun (UTC). Window and threshold are UTC / seconds.
+        Route: GTFS route_id or unique short name (e.g. HSL 9 → 1009).
+        Days: 1=Mon … 7=Sun (UTC). Window is UTC; overnight windows (22:00-02:00) use the StartedAt weekday only.
+        Threshold: seconds. Stop match ≈ 750 m from incident centroid.
         """;
 
     private static bool TryParseDays(string text, out int[] days)
@@ -227,4 +259,9 @@ internal sealed partial class TelegramBotService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Telegram poll failed: {ErrorType}: {Reason}")]
     private partial void LogPollFailed(string errorType, string reason);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Telegram update {UpdateId} failed: {ErrorType}: {Reason}")]
+    private partial void LogUpdateFailed(int updateId, string errorType, string reason);
 }

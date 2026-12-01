@@ -65,7 +65,8 @@ incidents ──► API ──► web: слой карты + панель опе
 - [x] Регистрация в AppHost без обязательного публичного URL.
 
 **Готово, когда:** локально: подписаться → получить уведомление на инцидент (или синтетическое событие в тесте e2e).
-- ✅ Синтетический e2e: `IncidentAlertFanoutTests` — подписка → один outbox row с C4 dedup key; matcher unit-тесты.
+- ✅ Синтетический e2e: `IncidentAlertFanoutTests` — подписка → один outbox row с C4 dedup key; matcher unit-тесты;
+  stop-fanout + GTFS short-name resolve. Радиус остановки — 750 m (`IncidentAlertMatcher.StopMatchRadiusMetres`).
 
 ### 5.6 API, слой на карте, панель оператора (#124)
 - [ ] REST `…/incidents` (feed-scoped, bbox или активные); без нового сервиса.
