@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using StackExchange.Redis;
 using TransitPulse.Domain;
 using TransitPulse.Infrastructure.Alerts;
@@ -35,7 +36,7 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
         var store = new AlertOutboxStore(database);
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
         var channel = new RecordingMessengerChannel();
-        var dispatcher = CreateDispatcher(store, channel, time, TimeSpan.FromMinutes(2));
+        var dispatcher = CreateDispatcher(store, channel, time);
 
         const string dedupKey = "incident:hsl/1009+55/20261130T1200Z:chat-1";
         var dueAt = time.GetUtcNow();
@@ -51,21 +52,21 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
     }
 
     [Fact]
-    public async Task Expired_sending_lease_with_held_redis_key_is_suppressed_not_resent()
+    public async Task Expired_sending_lease_with_done_redis_key_is_suppressed_not_resent()
     {
         var database = await postgres.CreateDatabaseAsync();
         await SchemaMigrator.MigrateAsync(database, Ct);
         var store = new AlertOutboxStore(database);
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
         var channel = new RecordingMessengerChannel();
-        var dispatcher = CreateDispatcher(store, channel, time, TimeSpan.FromMinutes(2));
+        var dispatcher = CreateDispatcher(store, channel, time);
 
         const string dedupKey = "incident:hsl/55+1009/20261130T1215Z:chat-9";
         Assert.True(await store.EnqueueAsync(dedupKey, "chat-9", "body", time.GetUtcNow(), Ct));
         Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
         Assert.Single(channel.Sent);
 
-        // Crash after send/extend but before durable MarkSent: row stuck in sending with an expired lease; Redis held.
+        // Crash after MarkDone but before MarkSent: row stuck in sending; Redis already done.
         await using (var reset = database.CreateCommand(
             """
             UPDATE public.alert_outbox
@@ -88,6 +89,46 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
     }
 
     [Fact]
+    public async Task In_flight_redis_claim_requeues_without_second_send()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new AlertOutboxStore(database);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        var channel = new RecordingMessengerChannel();
+        var dispatcher = CreateDispatcher(store, channel, time);
+
+        const string dedupKey = "incident:hsl/22+55/20261130T1245Z:chat-3";
+        Assert.True(await store.EnqueueAsync(dedupKey, "chat-3", "body", time.GetUtcNow(), Ct));
+
+        // Simulate another Worker holding an in-flight claim while this row is reclaimable.
+        Assert.NotNull(await new RedisAlertDedup(_connection!, TimeSpan.FromMinutes(2), TimeSpan.FromHours(24))
+            .TryClaimAsync(dedupKey, Ct));
+        await using (var reset = database.CreateCommand(
+            """
+            UPDATE public.alert_outbox
+            SET status = 'sending', lease_until = $1
+            WHERE dedup_key = $2
+            """))
+        {
+            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = time.GetUtcNow().AddMinutes(-1) });
+            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+            await reset.ExecuteNonQueryAsync(Ct);
+        }
+
+        Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
+        Assert.Empty(channel.Sent);
+
+        await using var status = database.CreateCommand(
+            "SELECT status, attempt_count FROM public.alert_outbox WHERE dedup_key = $1");
+        status.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+        await using var reader = await status.ExecuteReaderAsync(Ct);
+        Assert.True(await reader.ReadAsync(Ct));
+        Assert.Equal("pending", reader.GetString(0));
+        Assert.Equal(0, reader.GetInt32(1));
+    }
+
+    [Fact]
     public async Task Failed_send_releases_redis_and_retries_once()
     {
         var database = await postgres.CreateDatabaseAsync();
@@ -95,12 +136,12 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
         var store = new AlertOutboxStore(database);
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
         var channel = new FailOnceMessengerChannel();
-        var options = DefaultOptions(TimeSpan.FromMinutes(2));
+        var options = DefaultOptions();
         options.RetryBaseDelay = TimeSpan.FromSeconds(5);
         options.MaxAttempts = 3;
         var dispatcher = new AlertDispatcher(
             store,
-            new RedisAlertDedup(_connection!, options.ProcessingLease),
+            new RedisAlertDedup(_connection!, options.ProcessingLease, options.DedupTtl),
             channel,
             Options.Create(options),
             time);
@@ -123,26 +164,58 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
         Assert.Equal(1, reader.GetInt32(1));
     }
 
+    [Fact]
+    public async Task Post_send_mark_sent_failure_does_not_release_or_resend()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new FailMarkSentStore(database);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        var channel = new RecordingMessengerChannel();
+        var dispatcher = CreateDispatcher(store, channel, time);
+
+        const string dedupKey = "incident:hsl/1009+55/20261130T1300Z:chat-4";
+        Assert.True(await store.EnqueueAsync(dedupKey, "chat-4", "body", time.GetUtcNow(), Ct));
+        Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
+        Assert.Single(channel.Sent);
+
+        // Lease expired; Redis should be done so reclaim suppresses instead of sending again.
+        await using (var reset = database.CreateCommand(
+            """
+            UPDATE public.alert_outbox
+            SET status = 'sending', lease_until = $1
+            WHERE dedup_key = $2
+            """))
+        {
+            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = time.GetUtcNow().AddMinutes(-1) });
+            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+            await reset.ExecuteNonQueryAsync(Ct);
+        }
+
+        store.FailMarkSent = false;
+        Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
+        Assert.Single(channel.Sent);
+    }
+
     private AlertDispatcher CreateDispatcher(
         AlertOutboxStore store,
         IMessengerChannel channel,
-        FakeTimeProvider time,
-        TimeSpan processingLease)
+        FakeTimeProvider time)
     {
-        var options = DefaultOptions(processingLease);
+        var options = DefaultOptions();
         return new AlertDispatcher(
             store,
-            new RedisAlertDedup(_connection!, options.ProcessingLease),
+            new RedisAlertDedup(_connection!, options.ProcessingLease, options.DedupTtl),
             channel,
             Options.Create(options),
             time);
     }
 
-    private static AlertDispatchOptions DefaultOptions(TimeSpan processingLease) => new()
+    private static AlertDispatchOptions DefaultOptions() => new()
     {
         BatchSize = 10,
         DedupTtl = TimeSpan.FromHours(24),
-        ProcessingLease = processingLease,
+        ProcessingLease = TimeSpan.FromMinutes(2),
         MaxAttempts = 8,
         RetryBaseDelay = TimeSpan.FromSeconds(5),
         RetryMaxDelay = TimeSpan.FromMinutes(15),
@@ -173,6 +246,21 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
 
             Sent.Add(message);
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FailMarkSentStore(NpgsqlDataSource dataSource) : AlertOutboxStore(dataSource)
+    {
+        public bool FailMarkSent { get; set; } = true;
+
+        public override Task<bool> MarkSentAsync(Guid id, DateTimeOffset sentAt, CancellationToken cancellationToken)
+        {
+            if (FailMarkSent)
+            {
+                throw new InvalidOperationException("transient mark-sent failure");
+            }
+
+            return base.MarkSentAsync(id, sentAt, cancellationToken);
         }
     }
 }

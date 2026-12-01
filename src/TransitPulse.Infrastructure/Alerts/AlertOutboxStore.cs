@@ -7,7 +7,7 @@ namespace TransitPulse.Infrastructure.Alerts;
 /// Durable outbound alert intents. Enqueue is idempotent on <c>dedup_key</c>; the Worker dispatcher claims rows with
 /// <c>FOR UPDATE SKIP LOCKED</c>, sends through <see cref="IMessengerChannel"/>, and records terminal status.
 /// </summary>
-public sealed class AlertOutboxStore(NpgsqlDataSource dataSource)
+public class AlertOutboxStore(NpgsqlDataSource dataSource)
 {
     /// <summary>
     /// Inserts a pending alert. A second call with the same <paramref name="dedupKey"/> is a no-op (C4: redelivery
@@ -64,7 +64,7 @@ public sealed class AlertOutboxStore(NpgsqlDataSource dataSource)
                 SELECT id
                 FROM public.alert_outbox
                 WHERE (status = 'pending' AND next_attempt_at <= $1)
-                   OR (status = 'sending' AND lease_until IS NOT NULL AND lease_until < $1)
+                   OR (status = 'sending' AND (lease_until IS NULL OR lease_until < $1))
                 ORDER BY next_attempt_at, created_at
                 LIMIT $2
                 FOR UPDATE SKIP LOCKED
@@ -102,7 +102,7 @@ public sealed class AlertOutboxStore(NpgsqlDataSource dataSource)
     }
 
     /// <summary>Marks a <c>sending</c> row as successfully delivered. No-op if another worker already finalized it.</summary>
-    public async Task<bool> MarkSentAsync(Guid id, DateTimeOffset sentAt, CancellationToken cancellationToken)
+    public virtual async Task<bool> MarkSentAsync(Guid id, DateTimeOffset sentAt, CancellationToken cancellationToken)
     {
         await using var command = dataSource.CreateCommand(
             """
@@ -116,30 +116,53 @@ public sealed class AlertOutboxStore(NpgsqlDataSource dataSource)
     }
 
     /// <summary>
-    /// Marks a <c>sending</c> row as suppressed because Redis already held the dedup key.
+    /// Marks a <c>sending</c> row as suppressed because Redis already recorded a completed send.
     /// </summary>
-    public async Task<bool> MarkSuppressedAsync(Guid id, CancellationToken cancellationToken)
+    public virtual async Task<bool> MarkSuppressedAsync(Guid id, CancellationToken cancellationToken)
     {
         await using var command = dataSource.CreateCommand(
             """
             UPDATE public.alert_outbox
-            SET status = 'suppressed', lease_until = NULL, last_error = 'redis dedup key already held'
+            SET status = 'suppressed', lease_until = NULL, last_error = 'redis dedup key already done'
             WHERE id = $1 AND status = 'sending'
             """);
         command.Parameters.Add(new NpgsqlParameter { Value = id });
         return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
+    /// <summary>
+    /// Returns a <c>sending</c> row to <c>pending</c> without bumping <c>attempt_count</c> (another Worker still holds
+    /// an in-flight Redis claim).
+    /// </summary>
+    public virtual async Task<bool> MarkRequeueAsync(
+        Guid id,
+        DateTimeOffset nextAttemptAt,
+        CancellationToken cancellationToken)
+    {
+        await using var command = dataSource.CreateCommand(
+            """
+            UPDATE public.alert_outbox
+            SET status = 'pending',
+                next_attempt_at = $2,
+                lease_until = NULL,
+                last_error = 'redis claim held in-flight by another worker'
+            WHERE id = $1 AND status = 'sending'
+            """);
+        command.Parameters.Add(new NpgsqlParameter { Value = id });
+        command.Parameters.Add(new NpgsqlParameter { Value = nextAttemptAt });
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
     /// <summary>Records a failed attempt and returns the row to <c>pending</c> with backoff.</summary>
-    public async Task<bool> MarkRetryAsync(
+    public virtual async Task<bool> MarkRetryAsync(
         Guid id,
         int attemptCount,
         DateTimeOffset nextAttemptAt,
-        string error,
+        string errorMessage,
         CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(attemptCount, 1);
-        ArgumentException.ThrowIfNullOrWhiteSpace(error);
+        ArgumentException.ThrowIfNullOrWhiteSpace(errorMessage);
 
         await using var command = dataSource.CreateCommand(
             """
@@ -154,14 +177,14 @@ public sealed class AlertOutboxStore(NpgsqlDataSource dataSource)
         command.Parameters.Add(new NpgsqlParameter { Value = id });
         command.Parameters.Add(new NpgsqlParameter { Value = attemptCount });
         command.Parameters.Add(new NpgsqlParameter { Value = nextAttemptAt });
-        command.Parameters.Add(new NpgsqlParameter { Value = Truncate(error, 500) });
+        command.Parameters.Add(new NpgsqlParameter { Value = Truncate(errorMessage, 500) });
         return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 
     /// <summary>Marks a <c>sending</c> row as permanently failed after the retry budget is exhausted.</summary>
-    public async Task<bool> MarkFailedAsync(Guid id, string error, CancellationToken cancellationToken)
+    public virtual async Task<bool> MarkFailedAsync(Guid id, string errorMessage, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(error);
+        ArgumentException.ThrowIfNullOrWhiteSpace(errorMessage);
 
         await using var command = dataSource.CreateCommand(
             """
@@ -170,7 +193,7 @@ public sealed class AlertOutboxStore(NpgsqlDataSource dataSource)
             WHERE id = $1 AND status = 'sending'
             """);
         command.Parameters.Add(new NpgsqlParameter { Value = id });
-        command.Parameters.Add(new NpgsqlParameter { Value = Truncate(error, 500) });
+        command.Parameters.Add(new NpgsqlParameter { Value = Truncate(errorMessage, 500) });
         return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 

@@ -96,9 +96,14 @@ builder.Services.AddOptions<AlertDispatchOptions>()
     .Validate(o => o.MaxAttempts > 0, "AlertDispatch:MaxAttempts must be positive.")
     .ValidateOnStart();
 builder.Services.AddSingleton<AlertOutboxStore>();
-builder.Services.AddSingleton(provider => new RedisAlertDedup(
-    provider.GetRequiredService<IConnectionMultiplexer>(),
-    provider.GetRequiredService<IOptions<AlertDispatchOptions>>().Value.ProcessingLease));
+builder.Services.AddSingleton(provider =>
+{
+    var options = provider.GetRequiredService<IOptions<AlertDispatchOptions>>().Value;
+    return new RedisAlertDedup(
+        provider.GetRequiredService<IConnectionMultiplexer>(),
+        options.ProcessingLease,
+        options.DedupTtl);
+});
 builder.Services.AddSingleton<IMessengerChannel, LoggingMessengerChannel>();
 builder.Services.AddSingleton<AlertDispatcher>();
 builder.Services.AddHostedService<GtfsImportService>();

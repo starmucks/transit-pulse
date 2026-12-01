@@ -20,3 +20,7 @@ CREATE TABLE public.alert_outbox (
 CREATE INDEX alert_outbox_claimable
     ON public.alert_outbox (next_attempt_at)
     WHERE status IN ('pending', 'sending');
+
+CREATE INDEX alert_outbox_sending_lease
+    ON public.alert_outbox (lease_until)
+    WHERE status = 'sending';

@@ -24,8 +24,9 @@ product map until the LLM stage.
 3. **Confirm Digitraffic only for `hsl`:** the Worker fetches the same filtered traffic-announcement JSON the Ingestor
    archives (or an injected list in tests). A nearby recent announcement sets `confirmed` and `digitraffic_message_id`;
    otherwise `unconfirmed`. Other feeds write `unconfirmed` without Digitraffic.
-4. **Alert delivery (stage 5.4):** outbound notifications use `IMessengerChannel`, Redis `SET NX` + TTL dedup, and an
-   outbox with retry (HMAC-ready for a future webhook). That work is separate from detection but follows this placement.
+4. **Alert delivery (stage 5.4):** outbound notifications use `IMessengerChannel`, Redis `SET NX` with
+   `inflight:`/`done:` ownership values + TTL, and an outbox with `sending` lease reclaim (HMAC-ready for a future
+   webhook). That work is separate from detection but follows this placement.
 
 ## Alternatives considered
 
