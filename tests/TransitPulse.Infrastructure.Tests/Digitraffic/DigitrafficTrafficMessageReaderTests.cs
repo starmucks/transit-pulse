@@ -81,4 +81,60 @@ public sealed class DigitrafficTrafficMessageReaderTests
 
         Assert.Throws<JsonException>(() => DigitrafficTrafficMessageReader.Parse(bytes));
     }
+
+    [Fact]
+    public void Parse_averages_linestring_and_multilinestring_vertices()
+    {
+        var json = """
+            {
+              "type": "FeatureCollection",
+              "features": [
+                {
+                  "type": "Feature",
+                  "geometry": {
+                    "type": "LineString",
+                    "coordinates": [ [24.0, 60.0], [26.0, 62.0] ]
+                  },
+                  "properties": {
+                    "situationId": "GUID-LINE",
+                    "situationType": "TRAFFIC_ANNOUNCEMENT",
+                    "releaseTime": "2026-11-30T12:00:00Z",
+                    "announcements": [ { "language": "FI", "title": "Line" } ]
+                  }
+                },
+                {
+                  "type": "Feature",
+                  "geometry": {
+                    "type": "MultiLineString",
+                    "coordinates": [ [ [22.0, 60.0], [24.0, 60.0] ], [ [24.0, 62.0], [26.0, 62.0] ] ]
+                  },
+                  "properties": {
+                    "situationId": "GUID-MULTI",
+                    "situationType": "TRAFFIC_ANNOUNCEMENT",
+                    "releaseTime": "2026-11-30T12:00:00Z",
+                    "announcements": [ { "language": "FI", "title": "Multi" } ]
+                  }
+                }
+              ]
+            }
+            """;
+
+        var messages = DigitrafficTrafficMessageReader.Parse(Encoding.UTF8.GetBytes(json));
+
+        Assert.Equal(2, messages.Count);
+        Assert.Equal(25.0, messages[0].Lon);
+        Assert.Equal(61.0, messages[0].Lat);
+        Assert.Equal(24.0, messages[1].Lon);
+        Assert.Equal(61.0, messages[1].Lat);
+    }
+
+    [Fact]
+    public void Parse_fixture_yields_coordinates_for_non_point_geometries()
+    {
+        var messages = DigitrafficTrafficMessageReader.Parse(File.ReadAllBytes(FixturePath));
+
+        Assert.Contains(messages, message => message.Lon is not null && message.Lat is not null);
+        // Fixture mixes Point / LineString / MultiLineString; non-points must not all stay null.
+        Assert.True(messages.Count(message => message.Lon is not null) >= 5);
+    }
 }

@@ -24,8 +24,9 @@
   drops members without a live hash (SignalR map tick, ADR-0017).
 - **`anomaly_events` stores bunching from `events.anomaly`** (hypertable by `confirmed_at`, PK `(id, confirmed_at)`,
   compress 7 d / retention 90 d). `AnomalyEventStore` uses the same advisory-lock delete+insert window as stop events.
-  **`incidents`** is a draft hypertable for the stage 5.3 detector (no writer yet).
 - **Digitraffic traffic announcements** are archived by the Ingestor as feed `digitraffic-traffic` (raw GeoJSON).
-  `DigitrafficTrafficMessageReader` parses FeatureCollections for the stage 5.3 incident detector (no separate service).
+  `DigitrafficTrafficMessageReader` parses FeatureCollections (Point / LineString / MultiLineString centroids) for the
+  stage 5.3 incident detector (no separate service).
 - **`incidents`** (hypertable by `started_at`) is filled by the Worker corridor detector: `RouteDelaySampleReader` +
-  Domain rules + optional Digitraffic confirm for `hsl`, then `IncidentStore` upsert (ADR-0019).
+  Domain rules + optional Digitraffic confirm for `hsl`, then `IncidentStore` upsert (ADR-0019). Incident ids floor
+  `windowStart` to a UTC slot so sliding ticks keep one row per corridor episode.

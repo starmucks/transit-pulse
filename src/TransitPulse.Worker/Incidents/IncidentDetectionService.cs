@@ -58,6 +58,7 @@ internal sealed partial class IncidentDetectionService(
                 MinObservationsPerRoute = _options.MinObservationsPerRoute,
                 MaxCentroidDistanceKm = _options.MaxCentroidDistanceKm,
                 MinElevatedRoutes = _options.MinElevatedRoutes,
+                IdSlot = _options.IdSlot,
             };
             var candidates = CorridorIncidentDetector.Detect(window, baselines, detectorOptions, windowStart);
             if (candidates.Count == 0)
