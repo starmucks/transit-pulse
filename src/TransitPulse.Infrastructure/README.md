@@ -31,7 +31,8 @@
   Domain rules + optional Digitraffic confirm for `hsl`, then `IncidentStore` upsert (ADR-0019). Incident ids floor
   `windowStart` to a UTC slot so sliding ticks keep one row per corridor episode.
 - **`alert_outbox`** holds durable outbound alert intents (stage 5.4 / C4). `AlertOutboxStore` enqueues idempotently on
-  `dedup_key` and claims due rows with `FOR UPDATE SKIP LOCKED` into `sending` + `lease_until`. `RedisAlertDedup` uses
-  `SET NX` with `inflight:` / `done:` ownership values (short lease while sending, long TTL after send). A reclaim that
-  loses SET NX inspects the key: `done` → suppressed, `inflight` → requeue without burning attempts. HMAC signing for a
-  future webhook lives in Domain (`WebhookHmac`); delivery still goes through `IMessengerChannel`.
+  `dedup_key` and claims due rows with `FOR UPDATE SKIP LOCKED` into `sending` + `lease_until` (null lease is reclaimable).
+  `RedisAlertDedup` uses `SET NX` with `inflight:` / `done:` ownership values (short lease while sending, long TTL after
+  send). After a successful send, `EnsureDoneAfterSendAsync` forces the `done:` barrier even if ownership was lost. A
+  reclaim that loses SET NX inspects the key: `done` → suppressed, `inflight` → requeue without burning attempts. HMAC
+  signing for a future webhook lives in Domain (`WebhookHmac`); delivery still goes through `IMessengerChannel`.

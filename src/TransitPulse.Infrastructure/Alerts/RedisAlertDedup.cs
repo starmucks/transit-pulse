@@ -138,6 +138,27 @@ public class RedisAlertDedup
     }
 
     /// <summary>
+    /// After a successful messenger send, ensures the Redis key is <c>done:</c> with the long dedup TTL.
+    /// If ownership was lost (<see cref="MarkDoneAsync"/> returned false / key expired), forces the barrier so a
+    /// reclaim cannot win SET NX and double-notify (C4).
+    /// </summary>
+    public virtual async Task EnsureDoneAfterSendAsync(
+        string dedupKey,
+        string token,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(token);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (await MarkDoneAsync(dedupKey, token, cancellationToken))
+        {
+            return;
+        }
+
+        // Ownership lost or key gone: still close the C4 barrier unconditionally.
+        await _database.StringSetAsync(Key(dedupKey), DonePrefix + token, _dedupTtl);
+    }
+
+    /// <summary>
     /// Releases an in-flight claim after a failed send. Deletes only when <paramref name="token"/> still owns an
     /// <c>inflight:</c> value (never deletes a <c>done:</c> key).
     /// </summary>

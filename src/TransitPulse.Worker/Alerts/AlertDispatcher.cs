@@ -91,8 +91,8 @@ internal sealed class AlertDispatcher(
     {
         try
         {
-            // Best-effort: even if MarkDone returns false (lost ownership), still try MarkSent so the row leaves sending.
-            await dedup.MarkDoneAsync(row.DedupKey, token, cancellationToken);
+            // Must establish the done barrier even when ownership was lost (MarkDone → 0); never Release after send.
+            await dedup.EnsureDoneAfterSendAsync(row.DedupKey, token, cancellationToken);
         }
         catch
         {

@@ -74,8 +74,8 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
             WHERE dedup_key = $2
             """))
         {
-            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = time.GetUtcNow().AddMinutes(-1) });
-            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+            reset.Parameters.Add(new NpgsqlParameter { Value = time.GetUtcNow().AddMinutes(-1) });
+            reset.Parameters.Add(new NpgsqlParameter { Value = dedupKey });
             await reset.ExecuteNonQueryAsync(Ct);
         }
 
@@ -84,7 +84,7 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
 
         await using var status = database.CreateCommand(
             "SELECT status FROM public.alert_outbox WHERE dedup_key = $1");
-        status.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+        status.Parameters.Add(new NpgsqlParameter { Value = dedupKey });
         Assert.Equal("suppressed", await status.ExecuteScalarAsync(Ct));
     }
 
@@ -111,8 +111,8 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
             WHERE dedup_key = $2
             """))
         {
-            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = time.GetUtcNow().AddMinutes(-1) });
-            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+            reset.Parameters.Add(new NpgsqlParameter { Value = time.GetUtcNow().AddMinutes(-1) });
+            reset.Parameters.Add(new NpgsqlParameter { Value = dedupKey });
             await reset.ExecuteNonQueryAsync(Ct);
         }
 
@@ -121,7 +121,7 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
 
         await using var status = database.CreateCommand(
             "SELECT status, attempt_count FROM public.alert_outbox WHERE dedup_key = $1");
-        status.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+        status.Parameters.Add(new NpgsqlParameter { Value = dedupKey });
         await using var reader = await status.ExecuteReaderAsync(Ct);
         Assert.True(await reader.ReadAsync(Ct));
         Assert.Equal("pending", reader.GetString(0));
@@ -157,7 +157,7 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
 
         await using var status = database.CreateCommand(
             "SELECT status, attempt_count FROM public.alert_outbox WHERE dedup_key = $1");
-        status.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+        status.Parameters.Add(new NpgsqlParameter { Value = dedupKey });
         await using var reader = await status.ExecuteReaderAsync(Ct);
         Assert.True(await reader.ReadAsync(Ct));
         Assert.Equal("sent", reader.GetString(0));
@@ -187,12 +187,74 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
             WHERE dedup_key = $2
             """))
         {
-            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = time.GetUtcNow().AddMinutes(-1) });
-            reset.Parameters.Add(new Npgsql.NpgsqlParameter { Value = dedupKey });
+            reset.Parameters.Add(new NpgsqlParameter { Value = time.GetUtcNow().AddMinutes(-1) });
+            reset.Parameters.Add(new NpgsqlParameter { Value = dedupKey });
             await reset.ExecuteNonQueryAsync(Ct);
         }
 
         store.FailMarkSent = false;
+        Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
+        Assert.Single(channel.Sent);
+    }
+
+    [Fact]
+    public async Task Lost_redis_ownership_after_send_still_forces_done_barrier()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new AlertOutboxStore(database);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        var channel = new RecordingMessengerChannel();
+        var options = DefaultOptions();
+        var dedup = new ExpireClaimOnMarkDoneDedup(_connection!, options.ProcessingLease, options.DedupTtl);
+        var dispatcher = new AlertDispatcher(store, dedup, channel, Options.Create(options), time);
+
+        const string dedupKey = "incident:hsl/1009+55/20261130T1315Z:chat-5";
+        Assert.True(await store.EnqueueAsync(dedupKey, "chat-5", "body", time.GetUtcNow(), Ct));
+        Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
+        Assert.Single(channel.Sent);
+        Assert.Equal(AlertDedupKeyState.Done, await dedup.InspectAsync(dedupKey, Ct));
+
+        // Crash before MarkSent with expired Postgres lease; Redis done barrier must suppress.
+        await using (var reset = database.CreateCommand(
+            """
+            UPDATE public.alert_outbox
+            SET status = 'sending', sent_at = NULL, lease_until = $1
+            WHERE dedup_key = $2
+            """))
+        {
+            reset.Parameters.Add(new NpgsqlParameter { Value = time.GetUtcNow().AddMinutes(-1) });
+            reset.Parameters.Add(new NpgsqlParameter { Value = dedupKey });
+            await reset.ExecuteNonQueryAsync(Ct);
+        }
+
+        Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
+        Assert.Single(channel.Sent);
+    }
+
+    [Fact]
+    public async Task Sending_row_with_null_lease_until_is_reclaimed()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new AlertOutboxStore(database);
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        var channel = new RecordingMessengerChannel();
+        var dispatcher = CreateDispatcher(store, channel, time);
+
+        const string dedupKey = "incident:hsl/7+9/20261130T1330Z:chat-6";
+        Assert.True(await store.EnqueueAsync(dedupKey, "chat-6", "body", time.GetUtcNow(), Ct));
+        await using (var reset = database.CreateCommand(
+            """
+            UPDATE public.alert_outbox
+            SET status = 'sending', lease_until = NULL
+            WHERE dedup_key = $1
+            """))
+        {
+            reset.Parameters.Add(new NpgsqlParameter { Value = dedupKey });
+            await reset.ExecuteNonQueryAsync(Ct);
+        }
+
         Assert.Equal(1, await dispatcher.DispatchDueAsync(Ct));
         Assert.Single(channel.Sent);
     }
@@ -261,6 +323,24 @@ public sealed class AlertDispatchC4Tests(PostgresFixture postgres, RedisFixture 
             }
 
             return base.MarkSentAsync(id, sentAt, cancellationToken);
+        }
+    }
+
+    /// <summary>Simulates an expired Redis processing lease between Send and MarkDone.</summary>
+    private sealed class ExpireClaimOnMarkDoneDedup(
+        IConnectionMultiplexer connection,
+        TimeSpan processingLease,
+        TimeSpan dedupTtl) : RedisAlertDedup(connection, processingLease, dedupTtl)
+    {
+        private readonly IDatabase _database = connection.GetDatabase();
+
+        public override async Task<bool> MarkDoneAsync(
+            string dedupKey,
+            string token,
+            CancellationToken cancellationToken)
+        {
+            await _database.KeyDeleteAsync(Key(dedupKey));
+            return false;
         }
     }
 }
