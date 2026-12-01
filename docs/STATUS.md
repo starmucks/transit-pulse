@@ -5,12 +5,12 @@
 **Обновлено:** 2026-12-01 · **Этап:** 5 · следующая задача — **5.4** [#122](https://github.com/starmucks/transit-pulse/issues/122) (в PR)
 
 ## Сделано (сессия 2026-12-01)
-- **5.3** долги: [#129](https://github.com/starmucks/transit-pulse/pull/129) @ `2dadbc9` + evidence `hsl/e53a+e53b/20261201T1900Z` unconfirmed.
+- **5.3** долги: [#129](https://github.com/starmucks/transit-pulse/pull/129) merged + evidence `hsl/e53a+e53b/20261201T1900Z` unconfirmed.
 - **5.4** [#122](https://github.com/starmucks/transit-pulse/issues/122): `IMessengerChannel` + `alert_outbox` (`SKIP LOCKED`/`sending`/lease) + Redis ownership token + C4/retry tests.
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Merge [#129](https://github.com/starmucks/transit-pulse/pull/129) → merge **5.4** [#122](https://github.com/starmucks/transit-pulse/issues/122) (Telegram — 5.5).
+1. Merge **5.4** [#130](https://github.com/starmucks/transit-pulse/pull/130) / [#122](https://github.com/starmucks/transit-pulse/issues/122) (Telegram — 5.5).
 2. Далее **5.5–5.6**: Telegram → карта ([stage-5](stages/stage-5.md)).
 3. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
