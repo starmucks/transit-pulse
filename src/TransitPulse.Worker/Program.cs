@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Options;
 using Npgsql;
 using StackExchange.Redis;
+using TransitPulse.Domain;
+using TransitPulse.Infrastructure.Alerts;
 using TransitPulse.Infrastructure.Anomalies;
 using TransitPulse.Infrastructure.Gtfs;
 using TransitPulse.Infrastructure.Incidents;
@@ -8,6 +10,7 @@ using TransitPulse.Infrastructure.Positions;
 using TransitPulse.Infrastructure.Redis;
 using TransitPulse.Infrastructure.StopEvents;
 using TransitPulse.Worker;
+using TransitPulse.Worker.Alerts;
 using TransitPulse.Worker.Gtfs;
 using TransitPulse.Worker.Incidents;
 using TransitPulse.Worker.Kafka;
@@ -81,10 +84,34 @@ builder.Services.AddSingleton<IVehicleGeoStore>(provider => new VehicleGeoStore(
 builder.Services.AddSingleton<PositionSinkMetrics>();
 builder.Services.AddSingleton<AnomalyEventSinkMetrics>();
 builder.Services.AddSingleton<DigitrafficAnnouncementClient>();
+builder.Services.AddOptions<AlertDispatchOptions>()
+    .BindConfiguration(AlertDispatchOptions.SectionName)
+    .Validate(o => o.Interval > TimeSpan.Zero, "AlertDispatch:Interval must be positive.")
+    .Validate(o => o.BatchSize > 0, "AlertDispatch:BatchSize must be positive.")
+    .Validate(o => o.DedupTtl > TimeSpan.Zero, "AlertDispatch:DedupTtl must be positive.")
+    .Validate(o => o.ProcessingLease > TimeSpan.Zero, "AlertDispatch:ProcessingLease must be positive.")
+    .Validate(o => o.ProcessingLease < o.DedupTtl, "AlertDispatch:ProcessingLease must be < DedupTtl.")
+    .Validate(o => o.RetryBaseDelay > TimeSpan.Zero, "AlertDispatch:RetryBaseDelay must be positive.")
+    .Validate(o => o.RetryMaxDelay >= o.RetryBaseDelay, "AlertDispatch:RetryMaxDelay must be ≥ RetryBaseDelay.")
+    .Validate(o => o.MaxAttempts > 0, "AlertDispatch:MaxAttempts must be positive.")
+    .ValidateOnStart();
+builder.Services.AddSingleton<AlertOutboxStore>();
+builder.Services.AddSingleton(provider =>
+{
+    var options = provider.GetRequiredService<IOptions<AlertDispatchOptions>>().Value;
+    return new RedisAlertDedup(
+        provider.GetRequiredService<IConnectionMultiplexer>(),
+        options.ProcessingLease,
+        options.DedupTtl);
+});
+builder.Services.AddSingleton<IMessengerChannel, LoggingMessengerChannel>();
+builder.Services.AddSingleton<AlertDispatcher>();
 builder.Services.AddHostedService<GtfsImportService>();
 builder.Services.AddHostedService<StopEventSink>();
 builder.Services.AddHostedService<AnomalyEventSink>();
 builder.Services.AddHostedService<PositionSink>();
 builder.Services.AddHostedService<IncidentDetectionService>();
+builder.Services.AddHostedService<AlertDispatchService>();
 
 await builder.Build().RunAsync();
+
