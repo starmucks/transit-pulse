@@ -2,18 +2,19 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-04 · **Этап:** 5 · приёмка пройдена
+**Обновлено:** 2026-12-04 · **Следующий этап:** 6 · прогноз прибытия
 
 ## Сделано
+- Stage 5 acceptance is complete. [Release v0.5](https://github.com/starmucks/transit-pulse/releases/tag/v0.5) · [Release notes](releases/v0.5.md)
 - **5.6** [#124](https://github.com/starmucks/transit-pulse/issues/124) / [#134](https://github.com/starmucks/transit-pulse/pull/134) merged: incidents API, map layer and operator panel. HSL warm-seed acceptance passed in Chrome.
-- Detector baseline excludes the current observation window. The archived HSL replay for 2026-10-27 produced a real-data detector incident visible in Chrome. [Stage 5 acceptance](stages/stage-5.md)
+- [#135](https://github.com/starmucks/transit-pulse/pull/135) merged. The detector baseline excludes the current observation window, and an incident from archived HSL data was verified in Chrome. [Stage 5 acceptance](stages/stage-5.md)
 - **5.5** [#123](https://github.com/starmucks/transit-pulse/issues/123) / [#132](https://github.com/starmucks/transit-pulse/pull/132) merged: Telegram long poll + `alert_subscriptions` + fanout → outbox; token soft-required.
 - **5.4** [#122](https://github.com/starmucks/transit-pulse/issues/122) / [#130](https://github.com/starmucks/transit-pulse/pull/130) merged: `IMessengerChannel`, `alert_outbox`, Redis `inflight:`/`done:`, C4.
 - **5.3** долги: [#129](https://github.com/starmucks/transit-pulse/pull/129) + evidence `hsl/e53a+e53b/20261201T1900Z` unconfirmed.
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Review and merge the detector baseline fix with the [stage 5 evidence](stages/stage-5.md), then start stage 6 (ETA).
+1. Open stage 6 with an HSL ETA pilot and check the full archive's coverage.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
