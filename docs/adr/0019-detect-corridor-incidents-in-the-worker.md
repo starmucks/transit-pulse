@@ -20,7 +20,8 @@ product map until the LLM stage.
    absolute delay floor **only** when the baseline is thin); an elevated route needs **≥ N distinct vehicles** in the
    window (not raw thinned samples); an incident requires **≥ 2** elevated routes clustered by **single-linkage** within
    a few kilometres. The deterministic incident id floors `windowStart` to a UTC slot (default 15 minutes) so a sliding
-   detection window does not mint a new id every tick.
+   detection window does not mint a new id every tick. The baseline uses the tick's UTC hour and ends before the
+   detection window begins.
 3. **Confirm Digitraffic only for `hsl`:** the Worker fetches the same filtered traffic-announcement JSON the Ingestor
    archives (or an injected list in tests). A nearby recent announcement sets `confirmed` and `digitraffic_message_id`;
    otherwise `unconfirmed`. Other feeds write `unconfirmed` without Digitraffic.

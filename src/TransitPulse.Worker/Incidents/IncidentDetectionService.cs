@@ -49,7 +49,7 @@ internal sealed partial class IncidentDetectionService(
                 return;
             }
 
-            var baselines = await samples.ReadBaselinesAsync(now, _options.BaselineLookbackDays, stoppingToken);
+            var baselines = await samples.ReadBaselinesAsync(windowStart, now, _options.BaselineLookbackDays, stoppingToken);
             var detectorOptions = new CorridorIncidentOptions
             {
                 MinMeanDelaySec = _options.MinMeanDelaySec,

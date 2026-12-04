@@ -1,6 +1,6 @@
 # Этап 5. Инциденты и алерты
 
-> **Статус:** утверждена 2026-11-30 · **Срок:** неделя 5–6 (бриф) · **Бриф:** §10 «Этап 5», §2.2 C4, §6.7–6.8 · **Milestone:** `Stage 5 — Incidents and alerts`
+> **Статус:** приёмка пройдена 2026-12-04 · **Срок:** неделя 5–6 (бриф) · **Бриф:** §10 «Этап 5», §2.2 C4, §6.7–6.8 · **Milestone:** `Stage 5 — Incidents and alerts`
 
 ## Цель
 
@@ -76,6 +76,8 @@ incidents ──► API ──► web: слой карты + панель опе
 **Готово, когда:** локально за ≤ 2 минуты на карте видны реальные (или детекторные) инциденты выбранного города.
 - 2026-12-04: six seeded HSL observations produced `hsl/55+9/20261204T1830Z` (`unconfirmed`). The marker opened its details in Chrome 6 seconds after seeding via the Worker, TimescaleDB and API.
 - Review checks cover incident freshness across detector slots, marker clicks where an incident overlaps an HSL stop, and marker visibility beside the operator panel at 720 px and 390 px.
+- Replay of the 2026-11-26 19:00–19:58 UTC HSL window used Processor enrichment, the archived 2026-11-25 GTFS snapshot and the corrected baseline. Across the window and its available history, 382,938 warm rows were written, including 341,809 schedule matches and 12,432 delay fallbacks. The detector found no incident at its default thresholds in this window. [Mobility Database HSL archive](https://mobilitydatabase.org/feeds/gtfs/mdb-865)
+- A replay of archived HSL HFP positions from 2026-10-27 06:00–07:00 UTC passed through the normalizer and Processor. The replay wrote 23,404 warm positions. Processor used source route and delay values because the available GTFS snapshot did not cover October 27. At 07:00 UTC, the Worker used its default thresholds and the absolute-delay rule for a thin baseline to create `hsl/1025+1030/20261027T0645Z`. The two routes averaged 382 seconds of delay. The incident was `unconfirmed` in the offline replay. Chrome opened its details from the MapLibre marker 2 seconds after the API returned it.
 
 ### 5.7 Опционально: 4-й город + ADR push vs pull (#106)
 - [ ] **Не в приёмке этапа 5.** Issue уже в milestone Stage 5; ADR 6a и адаптер — только если автор явно берёт задачу, иначе снова перенос.
@@ -84,7 +86,7 @@ incidents ──► API ──► web: слой карты + панель опе
 
 ## Критерии приёмки этапа (бриф §10)
 
-- [ ] Реальные инциденты появляются на карте (задача 5.6 + данные 5.3).
+- [x] Реальные инциденты появляются на карте (задача 5.6 + данные 5.3).
 - [x] Повторная доставка события не порождает второе уведомление — автоматический тест (задача 5.4).
 
 ## ADR этапа
