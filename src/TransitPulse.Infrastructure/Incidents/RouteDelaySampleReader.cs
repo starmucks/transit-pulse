@@ -47,10 +47,14 @@ public sealed class RouteDelaySampleReader(NpgsqlDataSource dataSource)
     }
 
     /// <summary>
-    /// Baseline mean/stddev of delay per feed/route for the same UTC hour-of-day over
-    /// <paramref name="lookbackDays"/> ending at <paramref name="windowEnd"/>.
+    /// Historical delay statistics per feed and route for the UTC hour of the detector tick.
     /// </summary>
+    /// <param name="windowStart">Exclusive history cutoff at the start of the detection window.</param>
+    /// <param name="windowEnd">Tick time used to select the UTC hour and anchor the lookback.</param>
+    /// <param name="lookbackDays">Days of history to consider.</param>
+    /// <param name="cancellationToken">Stops the query.</param>
     public async Task<IReadOnlyList<RouteDelayBaseline>> ReadBaselinesAsync(
+        DateTimeOffset windowStart,
         DateTimeOffset windowEnd,
         int lookbackDays,
         CancellationToken cancellationToken)
@@ -67,12 +71,13 @@ public sealed class RouteDelaySampleReader(NpgsqlDataSource dataSource)
               AND observed_at < $2
               AND delay_sec IS NOT NULL
               AND route_id IS NOT NULL
-              AND extract(hour from observed_at at time zone 'UTC') = extract(hour from $2::timestamptz at time zone 'UTC')
+              AND extract(hour from observed_at at time zone 'UTC') = extract(hour from $3::timestamptz at time zone 'UTC')
             GROUP BY feed_id, route_id
             """,
             connection);
-        command.Parameters.Add(new NpgsqlParameter { Value = windowEnd - TimeSpan.FromDays(lookbackDays) });
-        command.Parameters.Add(new NpgsqlParameter { Value = windowEnd });
+        command.Parameters.Add(new NpgsqlParameter { Value = windowEnd.UtcDateTime - TimeSpan.FromDays(lookbackDays) });
+        command.Parameters.Add(new NpgsqlParameter { Value = windowStart.UtcDateTime });
+        command.Parameters.Add(new NpgsqlParameter { Value = windowEnd.UtcDateTime });
 
         var baselines = new List<RouteDelayBaseline>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
