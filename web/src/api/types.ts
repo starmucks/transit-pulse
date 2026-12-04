@@ -63,3 +63,18 @@ export type FeedPunctualityDto = {
   onTimeEarlySec: number
   onTimeLateSec: number
 }
+
+/** Active corridor incident with a map centroid. */
+export type IncidentDto = {
+  id: string
+  status: 'candidate' | 'confirmed' | 'unconfirmed'
+  lon: number
+  lat: number
+  startedAt: string
+  updatedAt: string
+  title: string
+  summary: string
+  digitrafficMessageId: string | null
+  meanDelaySec: number
+  routeIds: string[]
+}

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Map, {
   Layer,
   NavigationControl,
@@ -10,9 +10,11 @@ import Map, {
 } from 'react-map-gl/maplibre'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { fetchRouteShapes, fetchStops } from '../api/catalogue'
-import type { StopDto } from '../api/types'
+import { fetchIncidents } from '../api/realtime'
+import type { IncidentDto, StopDto } from '../api/types'
 import { isLatencyBenchEnabled, useLatencyBench } from '../perf/useLatencyBench'
 import { CityPunctualityPanel } from '../panels/CityPunctualityPanel'
+import { IncidentPanel } from '../panels/IncidentPanel'
 import { RoutePanel } from '../panels/RoutePanel'
 import { StopPanel } from '../panels/StopPanel'
 import { CITIES, cityByFeedId, DEFAULT_FEED_ID } from './cities'
@@ -29,6 +31,8 @@ const STOP_SOURCE_ID = 'stops'
 const STOP_LAYER_ID = 'stops-circle'
 const SHAPE_SOURCE_ID = 'route-shapes'
 const SHAPE_LAYER_ID = 'route-shapes-line'
+const INCIDENT_LAYER_ID = 'incidents-circle'
+const NO_INCIDENTS: readonly IncidentDto[] = []
 
 /** Matches circle-color thresholds in the vehicles layer. */
 const DELAY_LEGEND = [
@@ -45,6 +49,7 @@ type LiveMapProps = {
 type Selection =
   | { kind: 'stop'; stop: StopDto }
   | { kind: 'route'; routeId: string }
+  | { kind: 'incidents'; incidentKey?: string }
 
 type VehicleFeatureCollection = {
   type: 'FeatureCollection'
@@ -71,6 +76,8 @@ export function LiveMap({
 }: LiveMapProps) {
   const city = cityByFeedId(feedId)
   const mapRef = useRef<MapRef>(null)
+  const incidentPanelRef = useRef<HTMLElement>(null)
+  const pendingIncidentLocation = useRef<string | null>(null)
   const [viewport, setViewport] = useState<GeoBoundingBox | null>(() => cityByFeedId(feedId).viewport)
   const [selection, setSelection] = useState<Selection | null>(null)
   const routeId = selection?.kind === 'route' ? selection.routeId : null
@@ -96,6 +103,40 @@ export function LiveMap({
     enabled: routeId !== null,
     staleTime: 10 * 60_000,
   })
+
+  const incidentsQuery = useQuery({
+    queryKey: ['incidents', city.feedId],
+    queryFn: ({ signal }) => fetchIncidents(city.feedId, signal),
+    refetchInterval: 30_000,
+  })
+  const incidents = incidentsQuery.data ?? NO_INCIDENTS
+  const selectedIncidentKey = selection?.kind === 'incidents' ? selection.incidentKey : undefined
+  const selectedIncident = useMemo(
+    () => selectedIncidentKey === undefined
+      ? undefined
+      : incidents.find((incident) => incidentKey(incident) === selectedIncidentKey),
+    [incidents, selectedIncidentKey],
+  )
+
+  useLayoutEffect(() => {
+    const requestedKey = pendingIncidentLocation.current
+    pendingIncidentLocation.current = null
+    const map = mapRef.current
+    const panel = incidentPanelRef.current
+    if (!map || !panel || !selectedIncident || selectedIncidentKey !== requestedKey) {
+      return
+    }
+
+    const viewport = map.getContainer().getBoundingClientRect()
+    const panelBounds = panel.getBoundingClientRect()
+    const leftWidth = panelBounds.left - viewport.left
+    const topHeight = panelBounds.top - viewport.top
+    // Centre in the larger strip beside the panel or above the mobile sheet.
+    const offset: [number, number] = leftWidth * viewport.height > topHeight * viewport.width
+      ? [(leftWidth - viewport.width) / 2, 0]
+      : [0, (topHeight - viewport.height) / 2]
+    map.easeTo({ center: [selectedIncident.lon, selectedIncident.lat], offset })
+  }, [selectedIncident, selectedIncidentKey])
 
   /** Switch city from the chrome control: reset UI, Subscribe bbox, and camera together. */
   const selectCity = useCallback(
@@ -126,6 +167,14 @@ export function LiveMap({
 
   const vehicleGeoJson = useMemo(() => vehiclesToGeoJson(vehicles), [vehicles])
   const stopGeoJson = useMemo(() => stopsToGeoJson(stopsQuery.data ?? []), [stopsQuery.data])
+  const incidentGeoJson = useMemo(() => ({
+    type: 'FeatureCollection' as const,
+    features: incidents.map((incident) => ({
+      type: 'Feature' as const,
+      properties: { key: incidentKey(incident), status: incident.status },
+      geometry: { type: 'Point' as const, coordinates: [incident.lon, incident.lat] },
+    })),
+  }), [incidents])
   const shapeGeoJson = useMemo(
     () => shapesToGeoJson(shapesQuery.data ?? []),
     [shapesQuery.data],
@@ -147,8 +196,21 @@ export function LiveMap({
     setSelection({ kind: 'route', routeId: nextRouteId })
   }, [])
 
+  function locateIncident(incident: IncidentDto) {
+    const key = incidentKey(incident)
+    pendingIncidentLocation.current = key
+    setSelection({ kind: 'incidents', incidentKey: key })
+  }
+
   const onClick = useCallback(
     (event: MapLayerMouseEvent) => {
+      const incidentHit = event.features?.find((feature) => feature.layer?.id === INCIDENT_LAYER_ID)
+      const key = incidentHit?.properties?.key
+      if (typeof key === 'string') {
+        setSelection({ kind: 'incidents', incidentKey: key })
+        return
+      }
+
       const vehicleHit = event.features?.find((feature) => feature.layer?.id === CIRCLE_LAYER_ID)
       if (vehicleHit) {
         const nextRouteId = vehicleHit.properties?.routeId
@@ -189,7 +251,7 @@ export function LiveMap({
         initialViewState={city.center}
         mapStyle={STYLE_URL}
         attributionControl={false}
-        interactiveLayerIds={[CIRCLE_LAYER_ID, STOP_LAYER_ID]}
+        interactiveLayerIds={[CIRCLE_LAYER_ID, STOP_LAYER_ID, INCIDENT_LAYER_ID]}
         onLoad={onLoad}
         onMoveEnd={onMoveEnd}
         onClick={onClick}
@@ -265,11 +327,25 @@ export function LiveMap({
             }}
           />
         </Source>
+
+        <Source id="incidents" type="geojson" data={incidentGeoJson}>
+          <Layer
+            id={INCIDENT_LAYER_ID}
+            type="circle"
+            paint={{
+              'circle-radius': ['case', ['==', ['get', 'key'], selectedIncidentKey ?? ''], 13, 10],
+              'circle-color': ['case', ['==', ['get', 'status'], 'confirmed'], '#6d28a3', '#f3efe6'],
+              'circle-opacity': 0.75,
+              'circle-stroke-width': 2.5,
+              'circle-stroke-color': '#6d28a3',
+            }}
+          />
+        </Source>
       </Map>
 
       <header className="map-chrome">
         <p className="brand">Transit Pulse</p>
-        <div className="city-switcher" role="group" aria-label="City">
+        <div className="city-switcher" role="group" aria-label="Map controls">
           {CITIES.map((option) => {
             const selected = option.feedId === city.feedId
             return (
@@ -284,6 +360,14 @@ export function LiveMap({
               </button>
             )
           })}
+          <button
+            type="button"
+            className={selection?.kind === 'incidents' ? 'city-switcher-btn is-selected' : 'city-switcher-btn'}
+            aria-pressed={selection?.kind === 'incidents'}
+            onClick={() => setSelection(selection?.kind === 'incidents' ? null : { kind: 'incidents' })}
+          >
+            Incidents
+          </button>
         </div>
         <p className="tagline">{tagline}</p>
         <p className={`status status-${status}`} aria-live="polite">
@@ -309,9 +393,22 @@ export function LiveMap({
         />
       ) : null}
 
+      {selection?.kind === 'incidents' ? (
+        <IncidentPanel
+          ref={incidentPanelRef}
+          incidents={incidents}
+          selected={selectedIncident}
+          isPending={incidentsQuery.isPending}
+          error={incidentsQuery.error}
+          onSelect={locateIncident}
+          onBack={() => setSelection({ kind: 'incidents' })}
+          onClose={() => setSelection(null)}
+        />
+      ) : null}
+
       {selection === null ? <CityPunctualityPanel feedId={city.feedId} /> : null}
 
-      <aside className="map-legend" aria-label="Vehicle delay colours">
+      <aside className="map-legend" aria-label="Vehicle delay colours and incident markers">
         <p className="map-legend-title">Delay</p>
         <ul className="map-legend-list">
           {DELAY_LEGEND.map((item) => (
@@ -320,6 +417,10 @@ export function LiveMap({
               <span>{item.label}</span>
             </li>
           ))}
+          <li>
+            <span className="map-legend-swatch incident-swatch" aria-hidden />
+            <span>Incident</span>
+          </li>
         </ul>
       </aside>
 
@@ -376,6 +477,13 @@ export function LiveMap({
       </footer>
     </div>
   )
+}
+
+function incidentKey(incident: IncidentDto): string {
+  // The detector sorts route ids and changes the row id at each slot boundary.
+  return incident.routeIds.length > 0
+    ? `routes:${JSON.stringify(incident.routeIds)}`
+    : `row:${incident.id}`
 }
 
 function formatLatencyMs(value: number | null): string {
