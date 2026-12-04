@@ -2,18 +2,18 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-01 · **Этап:** 5 · следующая задача — **5.5** [#123](https://github.com/starmucks/transit-pulse/issues/123) ([#132](https://github.com/starmucks/transit-pulse/pull/132))
+**Обновлено:** 2026-12-04 · **Этап:** 5 · на ревью — **5.6** [#124](https://github.com/starmucks/transit-pulse/issues/124)
 
-## Сделано (сессия 2026-12-01)
-- **5.5** [#123](https://github.com/starmucks/transit-pulse/issues/123) / [#132](https://github.com/starmucks/transit-pulse/pull/132): Telegram long poll + `alert_subscriptions` + fanout → outbox; token soft-required.
+## Сделано
+- **5.6** [#124](https://github.com/starmucks/transit-pulse/issues/124): incidents API, map layer and operator panel. HSL warm-seed acceptance passed in Chrome.
+- **5.5** [#123](https://github.com/starmucks/transit-pulse/issues/123) / [#132](https://github.com/starmucks/transit-pulse/pull/132) merged: Telegram long poll + `alert_subscriptions` + fanout → outbox; token soft-required.
 - **5.4** [#122](https://github.com/starmucks/transit-pulse/issues/122) / [#130](https://github.com/starmucks/transit-pulse/pull/130) merged: `IMessengerChannel`, `alert_outbox`, Redis `inflight:`/`done:`, C4.
 - **5.3** долги: [#129](https://github.com/starmucks/transit-pulse/pull/129) + evidence `hsl/e53a+e53b/20261201T1900Z` unconfirmed.
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Merge **5.5** [#132](https://github.com/starmucks/transit-pulse/pull/132) / [#123](https://github.com/starmucks/transit-pulse/issues/123) (BotFather token для live Aspire — user-secret `Telegram:BotToken`).
-2. Затем **5.6** [#124](https://github.com/starmucks/transit-pulse/issues/124) — API/карта инцидентов ([stage-5](stages/stage-5.md)).
-3. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
+1. Review **5.6** [#124](https://github.com/starmucks/transit-pulse/issues/124) and verify an incident from real observations before closing [stage 5](stages/stage-5.md).
+2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
 - Сеть хостера сборщика теряет пакеты (инцидент 25.11 ~06Z→…; как 22.11).

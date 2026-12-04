@@ -1,5 +1,5 @@
 import { fetchJson } from './fetchJson'
-import type { FeedPunctualityDto, RoutePunctualityDto, StopEventDto } from './types'
+import type { FeedPunctualityDto, IncidentDto, RoutePunctualityDto, StopEventDto } from './types'
 import { DEFAULT_FEED_ID } from '../map/cities'
 
 const DEFAULT_FEED = DEFAULT_FEED_ID
@@ -34,4 +34,9 @@ export function fetchFeedPunctuality(
   signal?: AbortSignal,
 ): Promise<FeedPunctualityDto> {
   return fetchJson(`/api/v1/feeds/${encodeURIComponent(feedId)}/punctuality`, signal)
+}
+
+/** Recent active incidents across the selected city. */
+export function fetchIncidents(feedId: string, signal?: AbortSignal): Promise<IncidentDto[]> {
+  return fetchJson(`/api/v1/feeds/${encodeURIComponent(feedId)}/incidents`, signal)
 }

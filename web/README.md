@@ -21,6 +21,11 @@ feed attribution. Deep-link with `?feed=mbta` (or `entur-sky`); default is `hsl`
 Stage 4.4: city punctuality panel (UTC day) from `GET /api/v1/feeds/{feed}/punctuality`
 plus a three-city comparison table on the map when no stop/route panel is open.
 
+Stage 5.6: the incident layer and operator panel share the selected city's active
+incidents from `GET /api/v1/feeds/{feed}/incidents`, refreshed every 30 seconds
+while the page is visible. Click a purple marker for details or open **Incidents**
+and select a row to centre the map on that corridor.
+
 Stage 3.8: open the app with `?bench=1` to sample source→map latency
 (`observedAt` → browser) on accepted SignalR updates. Method and numbers live in
 `docs/benchmarks.md`.

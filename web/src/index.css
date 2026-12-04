@@ -264,6 +264,39 @@ body,
   color: var(--warn);
 }
 
+.incident-swatch {
+  border: 2px solid #6d28a3;
+  background: #f3efe6;
+}
+
+.incident-list {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.incident-list button {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  text-align: left;
+}
+
+.incident-detail {
+  overflow-wrap: anywhere;
+}
+
+.incident-detail h3 {
+  margin: 0.65rem 0 0;
+}
+
+.incident-detail p {
+  margin: 0.35rem 0 0.75rem;
+}
+
 .event-list {
   margin: 0;
   padding: 0;
@@ -495,7 +528,7 @@ body,
     top: auto;
     right: 0.75rem;
     left: 0.75rem;
-    bottom: 7.25rem;
+    bottom: 8.5rem;
     width: auto;
     max-height: min(32vh, 14rem);
     overflow: auto;

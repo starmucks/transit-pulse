@@ -29,8 +29,9 @@
   stage 5.3 incident detector (no separate service).
 - **`incidents`** (hypertable by `started_at`) is filled by the Worker corridor detector: `RouteDelaySampleReader` +
   Domain rules + optional Digitraffic confirm for `hsl`, then `IncidentStore` upsert (ADR-0019). Incident ids floor
-  `windowStart` to a UTC slot so sliding ticks keep one row per corridor episode. Rows store `mean_delay_sec` and
-  `route_ids` for alert matching (stage 5.5).
+  `windowStart` to a UTC slot so sliding ticks keep one row per route group within the slot. Rows store `mean_delay_sec` and
+  `route_ids` for alert matching (stage 5.5). `IncidentReader` picks the latest update for each route group
+  before filtering by status and optional bbox. The `started_at` lower bound keeps the scan on recent chunks.
 - **`alert_subscriptions`** stores messenger-agnostic filters (chat, feed, route, optional stop, UTC days/window,
   delay threshold). `AlertSubscriptionStore` upserts by natural key (`NULLS NOT DISTINCT`). Stop coordinates come from
   active GTFS via `GtfsStopCoordinateReader`; `/subscribe` resolves route tokens via `GtfsRouteIdResolver`

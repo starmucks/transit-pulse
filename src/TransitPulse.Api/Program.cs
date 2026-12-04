@@ -2,6 +2,7 @@ using StackExchange.Redis;
 using TransitPulse.Api;
 using TransitPulse.Api.Map;
 using TransitPulse.Infrastructure.Gtfs;
+using TransitPulse.Infrastructure.Incidents;
 using TransitPulse.Infrastructure.Redis;
 using TransitPulse.Infrastructure.StopEvents;
 
@@ -23,6 +24,7 @@ builder.Services.AddSingleton<IGtfsCatalogueReader, GtfsCatalogueReader>();
 builder.Services.AddSingleton<GtfsCatalogueCache>();
 builder.Services.AddSingleton<IStopEventReader, StopEventReader>();
 builder.Services.AddSingleton<IPunctualityReader, PunctualityReader>();
+builder.Services.AddSingleton<IIncidentReader, IncidentReader>();
 builder.Services.AddSingleton<IVehicleViewportReader, VehicleViewportReader>();
 builder.Services.AddSingleton<MapSubscriptionRegistry>();
 builder.Services.AddSingleton<MapDeltaMetrics>();
@@ -43,6 +45,7 @@ app.MapOpenApi();
 app.MapHealthChecks("/health");
 app.MapCatalogueEndpoints();
 app.MapRealtimeEndpoints();
+app.MapIncidentEndpoints();
 app.MapHub<VehicleMapHub>("/hubs/vehicles");
 
 await app.RunAsync();

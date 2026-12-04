@@ -8,7 +8,7 @@
 
 **Закрываемые цели брифа:** C4 (алерты не дублируются — доказано тестом); продуктовая цель «инциденты на карте + Telegram». Опирается на этапы 2–4 (bunching → `events.anomaly`, stop events / delay, три города на карте).
 
-Уже есть: Processor публикует bunching в `events.anomaly`; Worker пишет GTFS / `events.stop` / `positions.enriched` / `anomaly_events` / `incidents`; Digitraffic traffic-message в архиве; outbox + Redis dedup + `IMessengerChannel`; Telegram long poll + подписки (5.5). Нет: API и слой инцидентов на карте (5.6).
+Уже есть: Processor публикует bunching в `events.anomaly`; Worker пишет GTFS / `events.stop` / `positions.enriched` / `anomaly_events` / `incidents`; Digitraffic traffic-message в архиве; outbox + Redis dedup + `IMessengerChannel`; Telegram long poll + подписки (5.5); API, слой инцидентов и панель оператора (5.6).
 
 ## Архитектура этапа (кратко)
 
@@ -69,11 +69,13 @@ incidents ──► API ──► web: слой карты + панель опе
   stop-fanout + GTFS short-name resolve. Радиус остановки — 750 m (`IncidentAlertMatcher.StopMatchRadiusMetres`).
 
 ### 5.6 API, слой на карте, панель оператора (#124)
-- [ ] REST `…/incidents` (feed-scoped, bbox или активные); без нового сервиса.
-- [ ] MapLibre: слой инцидентов; боковая панель оператора (список + детали).
-- [ ] Состояния пусто / загрузка / ошибка; HSL-путь карты не регрессирует.
+- [x] REST `…/incidents` (feed-scoped, bbox или активные); без нового сервиса.
+- [x] MapLibre: слой инцидентов; боковая панель оператора (список + детали).
+- [x] Состояния пусто / загрузка / ошибка; клик по остановке HSL проверен в Chrome.
 
 **Готово, когда:** локально за ≤ 2 минуты на карте видны реальные (или детекторные) инциденты выбранного города.
+- 2026-12-04: six seeded HSL observations produced `hsl/55+9/20261204T1830Z` (`unconfirmed`). The marker opened its details in Chrome 6 seconds after seeding via the Worker, TimescaleDB and API.
+- Review checks cover incident freshness across detector slots, marker clicks where an incident overlaps an HSL stop, and marker visibility beside the operator panel at 720 px and 390 px.
 
 ### 5.7 Опционально: 4-й город + ADR push vs pull (#106)
 - [ ] **Не в приёмке этапа 5.** Issue уже в milestone Stage 5; ADR 6a и адаптер — только если автор явно берёт задачу, иначе снова перенос.

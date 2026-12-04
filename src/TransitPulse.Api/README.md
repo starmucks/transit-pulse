@@ -16,6 +16,12 @@
   (default today). Unknown route → 404; known route with no aggregate row → 200 with zero counts.
 - **Feed punctuality (4.4).** `GET …/feeds/{feedId}/punctuality` sums the same CAGG for the feed/day
   (arrival-weighted mean delay). No active GTFS snapshot → 404; empty day → 200 zeros.
+- **Active incidents (5.6).** `GET …/feeds/{feedId}/incidents` lists the latest entry per route group,
+  newest update first, when it has a centroid, is unresolved, and was updated within 6 minutes.
+  The default `started_at` lower bound is 6 hours ago (`since` overrides it).
+  Send all of `west`, `south`, `east` and `north` to filter by a finite box. No active GTFS
+  snapshot → 404; known feed with nothing in the window → 200 `[]`. `resolved` rows and null coordinates
+  stay out of this list.
 - **SignalR map (3.5 / ADR-0017).** Hub at `/hubs/vehicles`: `Subscribe(feedId, west?, south?, east?, north?, routeId?)`
   (one subscription per connection; bbox and/or route). Route-only Subscribe uses a feed covering box
   (`hsl` / `entur-sky` / `mbta`) for the GEO query, then filters by `routeId`. A ~100 ms ticker reads Redis GEO +
