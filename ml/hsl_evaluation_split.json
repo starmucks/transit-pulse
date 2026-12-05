@@ -1,0 +1,13 @@
+{
+  "coverage_report_sha256": "264fccacfdf06144c23bda0c7afc4765e97346ca84ec55c7becd0ce53ebb3bc8",
+  "train_candidate": {
+    "from": "2026-11-07T00:00:00+00:00",
+    "to_exclusive": "2026-11-28T00:00:00+00:00",
+    "eligible_hours_sha256": "cb5e60873e2ad3a2d93aafae8876f396a26759015a4aa8c9496c717114444b8e"
+  },
+  "holdout_candidate": {
+    "from": "2026-11-28T00:00:00+00:00",
+    "to_exclusive": "2026-12-05T00:00:00+00:00",
+    "eligible_hours_sha256": "48e594d16758a201b82fd103f4006c576d6b360563f326ce55fad591bd6fc7f6"
+  }
+}

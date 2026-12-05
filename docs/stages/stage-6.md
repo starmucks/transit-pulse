@@ -73,10 +73,28 @@ unresolved schedule joins separately.
 
 [#139](https://github.com/starmucks/transit-pulse/issues/139)
 
-- [ ] Compare scheduled arrival plus current delay with the official forecast available at decision time. Use archive receipt time for forecast availability.
-- [ ] Split chronologically. Select models within weeks 1–3 and reserve week 4 for the final comparison. Keep a trip instance within one split.
+- [x] Compare scheduled arrival plus current delay with the official forecast available at decision time. Use archive receipt time for forecast availability.
+- [x] Split chronologically. Select models within weeks 1–3 and reserve week 4 for the final comparison. Keep a trip instance within one split.
 
 **Done when** the two baselines have reproducible MAE and coverage on the same eligible pilot examples, with tests for future data and split-boundary cases.
+
+On the November 26 pilot, schedule plus delay covered 23,014 of 23,115 eligible examples
+(99.6%). The official HSL forecast covered 16,357 (70.8%). Of the eligible examples,
+433 referred to a stop occurrence with multiple Processor arrivals and could not be
+assigned a unique official target.
+
+| Observed time to arrival | Paired examples | Schedule + delay MAE (s) | Official HSL MAE (s) |
+|---|---:|---:|---:|
+| Overall | 16,341 | 38.0 | 26.2 |
+| 0–2 min | 14,786 | 32.9 | 22.6 |
+| 2–5 min | 1,359 | 60.5 | 60.7 |
+| 5–10 min | 151 | 180.1 | 53.3 |
+| 10–20 min | 40 | 483.2 | 50.1 |
+| 20–30 min | 5 | 1,103.1 | 35.7 |
+
+The [frozen split](../../ml/hsl_evaluation_split.json) reserves November 28 00:00 through
+December 5 00:00 UTC for final evaluation. The pilot lies entirely within weeks 1–3.
+The [baseline report command](../../ml/README.md#compare-the-helsinki-baselines) reproduces the pilot metrics.
 
 ### 6.4 Build shared features
 
