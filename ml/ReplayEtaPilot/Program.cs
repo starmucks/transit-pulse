@@ -1,24 +1,33 @@
-using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using TransitPulse.Domain;
 using TransitPulse.Infrastructure.Database;
 using TransitPulse.Infrastructure.Gtfs;
 using TransitPulse.Ingestor.Archive;
-using TransitPulse.Ingestor.Feeds.Hsl;
 using TransitPulse.Ingestor.Normalization;
 using TransitPulse.Processor;
 
-if (args is not [var archiveHome, var manifestPath, var output])
+if (args.Length is < 3 or > 4)
 {
-    Console.Error.WriteLine("Usage: ReplayEtaPilot <archive-home> <archive-manifest.json> <new-output-directory>");
+    Console.Error.WriteLine("Usage: ReplayEtaPilot <archive-home> <archive-manifest.json> <new-output-directory> [hsl|entur-sky|mbta]");
     return 2;
 }
+
+var archiveHome = args[0];
+var manifestPath = args[1];
+var output = args[2];
+var feedId = args.Length == 4 ? args[3] : "hsl";
+var (zoneId, feeds) = feedId switch
+{
+    "hsl" => ("Europe/Helsinki", new[] { "hsl", "hsl-tu", "hsl-stop" }),
+    "entur-sky" => ("Europe/Oslo", new[] { "entur-sky-vm" }),
+    "mbta" => ("America/New_York", new[] { "mbta-vp" }),
+    _ => throw new ArgumentException($"Unsupported replay feed: {feedId}."),
+};
 
 using var stop = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
@@ -28,7 +37,7 @@ Console.CancelKeyPress += (_, e) =>
 };
 var ct = stop.Token;
 using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(manifestPath, ct));
-var pilot = manifest.RootElement.GetProperty("hsl_pilot");
+var pilot = manifest.RootElement.GetProperty($"{feedId}_pilot");
 var from = pilot.GetProperty("read_from").GetDateTimeOffset();
 var decisionFrom = pilot.GetProperty("decision_from").GetDateTimeOffset();
 var decisionTo = pilot.GetProperty("decision_to_exclusive").GetDateTimeOffset();
@@ -50,7 +59,6 @@ await using (var snapshot = File.OpenRead(snapshotPath))
 }
 
 var archive = Path.Combine(archiveHome, "archive");
-string[] feeds = ["hsl", "hsl-tu", "hsl-stop"];
 foreach (var feed in feeds)
 {
     var expected = pilot.GetProperty("feeds").GetProperty(feed).GetProperty("files").EnumerateArray()
@@ -83,28 +91,27 @@ await using var database = new PostgreSqlBuilder("timescale/timescaledb-ha:pg17.
 await database.StartAsync(ct);
 await using var source = NpgsqlDataSource.Create(database.GetConnectionString());
 await SchemaMigrator.MigrateAsync(source, ct);
-var import = await new GtfsImporter(source).ImportAsync("hsl", snapshotPath, ct);
+var import = await new GtfsImporter(source).ImportAsync(feedId, snapshotPath, ct);
 if (import.Outcome != GtfsImportOutcome.Imported)
 {
     throw new InvalidDataException($"Pilot GTFS import failed: {string.Join(", ", import.Report?.Problems ?? [])}");
 }
 
-var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Helsinki");
+var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
 var firstDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(from, zone).Date).AddDays(-1);
 var lastDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(to, zone).Date);
 var dates = Enumerable.Range(0, lastDate.DayNumber - firstDate.DayNumber + 1).Select(firstDate.AddDays).ToArray();
-var loaded = await new TripScheduleReader(source).ReadAsync("hsl", dates, ct)
-    ?? throw new InvalidDataException("No HSL schedule was imported.");
-var schedule = new CurrentTripSchedule("hsl", zone);
+var loaded = await new TripScheduleReader(source).ReadAsync(feedId, dates, ct)
+    ?? throw new InvalidDataException($"No {feedId} schedule was imported.");
+var schedule = new CurrentTripSchedule(feedId, zone);
 schedule.Replace(loaded.Schedule);
 
 Directory.CreateDirectory(output);
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-using var services = new ServiceCollection().AddMetrics().BuildServiceProvider();
-var router = new PositionRouter([new HslPositionNormalizer()],
-    new PositionMetrics(services.GetRequiredService<IMeterFactory>()), NullLogger<PositionRouter>.Instance);
+using var services = new ServiceCollection().AddLogging().AddPositionRouter().BuildServiceProvider();
+var router = services.GetRequiredService<PositionRouter>();
 var state = new PartitionState(schedule);
-await using var join = await PilotJoin.OpenAsync(source, loaded, ct);
+await using var join = feedId == "hsl" ? await PilotJoin.OpenAsync(source, loaded, ct) : null;
 var counters = new SortedDictionary<string, long>(StringComparer.Ordinal);
 var sampled = new HashSet<(string VehicleId, long Minute)>();
 long offset = 0;
@@ -121,7 +128,7 @@ await using (var references = File.CreateText(Path.Combine(output, "hfp-arrivals
         {
             if (raw.ReceivedAt < decisionTo)
             {
-                foreach (var prediction in await join.PredictionsAsync(raw, Count, ct))
+                foreach (var prediction in await join!.PredictionsAsync(raw, Count, ct))
                 {
                     predictions.WriteLine(JsonSerializer.Serialize(prediction, json));
                 }
@@ -132,7 +139,7 @@ await using (var references = File.CreateText(Path.Combine(output, "hfp-arrivals
 
         if (raw.FeedId == "hsl-stop")
         {
-            if (await join.ReferenceAsync(raw, Count, ct) is { } reference)
+            if (await join!.ReferenceAsync(raw, Count, ct) is { } reference)
             {
                 references.WriteLine(JsonSerializer.Serialize(reference, json));
             }

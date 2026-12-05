@@ -67,3 +67,31 @@ starting after local midnight. The observation, decision, arrival and label rece
 inside that split's eligible hours. Official snapshots must also come from the same split
 and have uninterrupted coverage through the decision. The November 26 pilot contributes
 development examples.
+
+## Build shared ETA features
+
+The [versioned feature schema](eta_feature_schema.json) defines the ordered fields, units
+and null behavior shared by Helsinki (`hsl`), Bergen (`entur-sky`) and Boston (`mbta`).
+Use the corresponding city ID in both commands below. The archive inventory flag adds
+the Bergen and Boston position pilots to the original Helsinki window.
+
+```powershell
+python ml/archive_manifest.py <archive-home> --coverage-report <saved-report> --shared-feature-pilots > artifacts/shared-eta-pilots.json
+dotnet run --project ml/ReplayEtaPilot -c Release -- <archive-home> artifacts/shared-eta-pilots.json artifacts/bergen-replay entur-sky
+python ml/build_eta_features.py <archive-home> entur-sky artifacts/bergen-replay artifacts/bergen-features
+python -m unittest discover -s ml
+```
+
+`features.jsonl` contains model inputs and a separate next-stop arrival label for each
+eligible observation. Motion and neighbor features use eligible sampled positions
+known by the decision, including other positions received at the same instant.
+The neighbor search uses city, scheduled route and direction, a 1 km surface radius
+and a 120-second observation limit. Zero neighbors means the supplied replay contained
+no eligible neighbor. Weather comes from the city's archived current-weather record
+when both its observation and capture times are at or before the decision.
+
+Optional `--calendar` accepts archived JSONL context snapshots with `feedId`, `kind`,
+`availableAt`, `validFrom`, `validTo` and `value`. Supply capture timestamps with explicit
+UTC offsets and use half-open validity intervals. For `public_holiday`, `value` is a boolean
+covering the local date. For `active_city_events`, it is a nonnegative city-wide count
+for the stated interval. Leave the input absent when no contemporaneous archive is available.

@@ -1,0 +1,27 @@
+{
+  "version": "eta-features-v1",
+  "features": {
+    "latitude_deg": {"type": "number", "unit": "WGS 84 degrees", "missing": "required", "value": "Latitude of the normalized position."},
+    "longitude_deg": {"type": "number", "unit": "WGS 84 degrees", "missing": "required", "value": "Longitude of the normalized position."},
+    "position_age_s": {"type": "number", "unit": "seconds", "missing": "required", "value": "Decision time minus source observation time."},
+    "speed_mps": {"type": "number", "unit": "m/s", "missing": "null when the source has no speed", "value": "Source speed at the position."},
+    "measured_motion_mps": {"type": "number", "unit": "m/s", "missing": "null when the same trip has no earlier eligible sample within 120 seconds", "value": "Straight-line distance since the earlier sample divided by elapsed observation time."},
+    "heading_deg": {"type": "number", "unit": "degrees clockwise from north", "missing": "null when the source has no heading", "value": "Source heading at the position."},
+    "occupancy_code": {"type": "integer", "unit": "normalized GTFS-RT occupancy code", "missing": "null when unreported", "value": "0 empty, 1 many seats, 2 few seats, 3 standing room, 4 crowded, 5 full, 6 not accepting passengers."},
+    "current_delay_s": {"type": "integer", "unit": "seconds", "missing": "null when neither source nor Processor has a delay", "value": "Current Processor delay. Positive means late."},
+    "along_route_m": {"type": "number", "unit": "metres", "missing": "required", "value": "Distance along this scheduled trip's shape at the sampled position."},
+    "next_stop_sequence": {"type": "integer", "unit": "GTFS stop_sequence", "missing": "required", "value": "Next scheduled stop occurrence on this trip."},
+    "scheduled_arrival_in_s": {"type": "number", "unit": "seconds", "missing": "null when GTFS has no arrival time", "value": "Scheduled arrival minus decision time, using the local GTFS service day."},
+    "local_second_of_day": {"type": "integer", "unit": "seconds since local midnight", "missing": "required", "value": "Local clock time of the decision in the feed's time zone."},
+    "local_weekday": {"type": "integer", "unit": "0 = Monday through 6 = Sunday", "missing": "required", "value": "Local day of the week at the decision."},
+    "nearby_vehicle_count": {"type": "integer", "unit": "vehicles", "missing": "0 when no eligible neighbor is known", "value": "Other sampled vehicles within 1 km on the same scheduled route and direction, seen in the last 120 seconds."},
+    "nearest_vehicle_distance_m": {"type": "number", "unit": "metres", "missing": "null when there is no eligible neighbor", "value": "Surface distance to the nearest eligible neighbor."},
+    "nearby_speed_mps": {"type": "number", "unit": "m/s", "missing": "null when no eligible neighbor has reported or measured speed", "value": "Median speed among eligible neighbors, preferring reported speed for each neighbor."},
+    "nearby_source_delay_s": {"type": "number", "unit": "seconds", "missing": "null when no eligible neighbor has source delay", "value": "Median source-reported delay among eligible neighbors with a value."},
+    "temperature_c": {"type": "number", "unit": "degrees Celsius", "missing": "null when unavailable", "value": "Archived city-centre weather observation, at most one hour old."},
+    "precipitation_mm": {"type": "number", "unit": "millimetres per source interval", "missing": "null when unavailable", "value": "Total precipitation in the archived current-weather interval."},
+    "wind_speed_mps": {"type": "number", "unit": "m/s", "missing": "null when unavailable", "value": "Archived city-centre wind speed 10 metres above ground."},
+    "public_holiday": {"type": "boolean", "unit": "flag", "missing": "null when the archived calendar has no entry for the interval", "value": "Whether the local day is a public holiday in the city."},
+    "active_city_events": {"type": "integer", "unit": "events", "missing": "null when the archived event snapshot has no count for the interval", "value": "City-wide count of events active at the decision, as known at that time."}
+  }
+}

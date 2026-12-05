@@ -100,9 +100,22 @@ The [baseline report command](../../ml/README.md#compare-the-helsinki-baselines)
 
 [#140](https://github.com/starmucks/transit-pulse/issues/140)
 
-- [ ] Derive common position, delay, schedule, time and nearby-vehicle features for all three cities. Join archived weather, holidays and events when available at decision time.
+- [x] Derive common position, delay, schedule, time and nearby-vehicle features for all three cities. Join archived weather, holidays and events when available at decision time.
 
 **Done when** the feature schema defines each value, unit and missing-value behavior, and the dataset tests prove that future observations cannot populate features.
+
+The [shared feature builder](../../ml/README.md#build-shared-eta-features) uses the same
+schema and time checks in three real archive replays. Weather was available for every
+labeled row. The archive supplied no holiday or city-event snapshots for these pilots.
+
+| Pilot city | Sampled positions | Labeled feature rows | Rows with measured motion |
+|---|---:|---:|---:|
+| Helsinki | 53,020 | 23,115 | 22,639 |
+| Bergen | 6,405 | 49 | 42 |
+| Boston | 4,032 | 319 | 293 |
+
+Bergen and Boston used 15-minute decision windows on November 26. Their sample sizes
+demonstrate the feature contract and leave city-level accuracy to the broader dataset.
 
 ### 6.5 Train and evaluate LightGBM
 

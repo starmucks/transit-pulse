@@ -142,17 +142,12 @@ def intervals(states, accepted):
     return result
 
 
-def verify_pilot(root, grid, snapshots):
+def verify_pilot(root, grid, schedule, feeds, window):
     import pyarrow as pa
     import pyarrow.compute as pc
     import pyarrow.parquet as pq
 
-    start, decision_start, decision_end, end = map(
-        utc, ("2026-11-26T07:30", "2026-11-26T08:00", "2026-11-26T09:00", "2026-11-26T09:30")
-    )
-    schedule = schedule_for(snapshots, start, end)
-    if schedule is None:
-        raise ValueError("No matching GTFS snapshot for the HSL pilot")
+    start, decision_start, decision_end, end = window
     schedule_hash = digest(schedule)
     if schedule_hash != schedule.with_suffix(".zip.sha256").read_text().split()[0]:
         raise ValueError(f"GTFS checksum mismatch: {schedule.name}")
@@ -160,7 +155,7 @@ def verify_pilot(root, grid, snapshots):
     first_minute, last_minute = (int(value.timestamp()) // 60 for value in (start, end))
     minute_width = pa.scalar(60000, type=pa.int64())
     inputs = {}
-    for feed in ("hsl", "hsl-tu", "hsl-stop"):
+    for feed in feeds:
         minutes = set()
         files = []
         for hour in hours(start.replace(minute=0), end):
@@ -194,6 +189,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive_home", type=Path, help="directory with COVERAGE.md, archive/ and gtfs/")
     parser.add_argument("--coverage-report", type=Path, help="saved copy of the report snapshot")
+    parser.add_argument("--shared-feature-pilots", action="store_true", help="include the Bergen and Boston position pilots")
     args = parser.parse_args()
     root = args.archive_home
     report = args.coverage_report or root / "COVERAGE.md"
@@ -203,6 +199,10 @@ def main():
     if missing_feeds:
         raise ValueError(f"No hourly rows in COVERAGE.md for: {', '.join(sorted(missing_feeds))}")
     snapshots, undated = schedule_index(root)
+    window = tuple(map(utc, ("2026-11-26T07:30", "2026-11-26T08:00", "2026-11-26T09:00", "2026-11-26T09:30")))
+    schedule = schedule_for(snapshots, window[0], window[-1])
+    if schedule is None:
+        raise ValueError("No matching GTFS snapshot for the HSL pilot")
     manifest = {
         "coverage_report_sha256": hashlib.sha256(report_bytes).hexdigest(),
         "hsl_gtfs_dated_snapshots": len(snapshots),
@@ -210,8 +210,16 @@ def main():
         "manual_exclusions_utc": EXCLUSIONS,
         "train_candidate": summarize(grid, snapshots, utc("2026-11-07"), utc("2026-11-28")),
         "holdout_candidate": summarize(grid, snapshots, utc("2026-11-28"), utc("2026-12-05")),
-        "hsl_pilot": verify_pilot(root, grid, snapshots),
+        "hsl_pilot": verify_pilot(root, grid, schedule, ("hsl", "hsl-tu", "hsl-stop"), window),
     }
+    if args.shared_feature_pilots:
+        for feed, position_feed, times in (
+            ("entur-sky", "entur-sky-vm", ("07:45", "08:00", "08:15", "08:45")),
+            ("mbta", "mbta-vp", ("12:45", "13:00", "13:15", "13:45")),
+        ):
+            window = tuple(utc(f"2026-11-26T{time}") for time in times)
+            schedule = root / "gtfs" / feed / "2026-11-26T0235Z.zip"
+            manifest[f"{feed}_pilot"] = verify_pilot(root, grid, schedule, (position_feed,), window)
     print(json.dumps(manifest, indent=2))
 
 
