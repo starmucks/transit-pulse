@@ -2,7 +2,7 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-04 · **Следующий этап:** 6 · прогноз прибытия
+**Обновлено:** 2026-12-05 · **Следующий этап:** 6 · прогноз прибытия
 
 ## Сделано
 - Stage 5 acceptance is complete. [Release v0.5](https://github.com/starmucks/transit-pulse/releases/tag/v0.5) · [Release notes](releases/v0.5.md)

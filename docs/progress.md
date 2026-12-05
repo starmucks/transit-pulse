@@ -99,7 +99,7 @@ Short notes per stage or week: what was done, what was learned about the system,
 - Continuous aggregate for the current UTC day can lag until an explicit refresh in local Aspire.
 - Covering boxes for route-only Subscribe are feed-specific constants; still no route-keyed repartitioning (ADR-0013).
 
-## Stage 5 — Incidents and alerts (2026-11-30 … 2026-12-04)
+## Stage 5 — Incidents and alerts (2026-11-30 … 2026-12-05)
 
 - Added durable anomaly and incident storage, the corridor detector, and Helsinki confirmation using Digitraffic.
 - Added Telegram subscriptions and delivery backed by a PostgreSQL outbox. `AlertDispatchC4Tests` verifies that redelivery produces a single notification.
