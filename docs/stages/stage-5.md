@@ -1,6 +1,6 @@
 # Этап 5. Инциденты и алерты
 
-> **Статус:** приёмка пройдена 2026-12-04 · **Срок:** неделя 5–6 (бриф) · **Бриф:** §10 «Этап 5», §2.2 C4, §6.7–6.8 · **Milestone:** `Stage 5 — Incidents and alerts`
+> **Статус:** закрыт 2026-12-05 (приёмка 2026-12-04) · **Срок:** неделя 5–6 (бриф) · **Бриф:** §10 «Этап 5», §2.2 C4, §6.7–6.8 · **Milestone:** `Stage 5 — Incidents and alerts`
 
 ## Цель
 
@@ -31,18 +31,20 @@ incidents ──► API ──► web: слой карты + панель опе
 ## Задачи
 
 ### 5.1 Схема аномалий/инцидентов + AnomalyEventSink (#119)
-- [ ] Миграция Timescale: хранение anomaly events и таблица `incidents` (черновик под детектор); через `SchemaMigrator` (ADR-0008).
-- [ ] Worker: consumer `events.anomaly` → upsert, как у `StopEventSink`; повтор at-least-once не дублирует строки.
-- [ ] Метрики sink (записано / ошибки / lag).
+- [x] Миграция Timescale: хранение anomaly events и таблица `incidents` (черновик под детектор); через `SchemaMigrator` (ADR-0008).
+- [x] Worker: consumer `events.anomaly` → upsert, как у `StopEventSink`; повтор at-least-once не дублирует строки.
+- [x] Метрики sink (записано / ошибки / lag).
 
 **Готово, когда:** интеграционный или store-тест поднимает миграцию и пишет bunching из фикстуры без дублей при повторной доставке.
+- Migration and repeat-upsert coverage passed in `AnomalyEventStoreTests`. [PR #126](https://github.com/starmucks/transit-pulse/pull/126)
 
 ### 5.2 Digitraffic traffic-message в Ingestor (#120)
-- [ ] HTTP-фид `tie.digitraffic.fi` traffic messages: заголовок `Digitraffic-User`, gzip, архив Parquet как у прочих HTTP-фидов ([data-sources](../data-sources.md)).
-- [ ] Доступ к сообщениям для детектора (архив и/или нормализованное чтение — без отдельного сервиса).
-- [ ] Контрактный тест на сохранённой фикстуре ответа.
+- [x] HTTP-фид `tie.digitraffic.fi` traffic messages: заголовок `Digitraffic-User`, gzip, архив Parquet как у прочих HTTP-фидов ([data-sources](../data-sources.md)).
+- [x] Доступ к сообщениям для детектора (архив и/или нормализованное чтение — без отдельного сервиса).
+- [x] Контрактный тест на сохранённой фикстуре ответа.
 
 **Готово, когда:** на Aspire за час появляются файлы архива traffic-message; тест на фикстуре зелёный.
+- Feed registration and GeoJSON fixture tests passed in [PR #127](https://github.com/starmucks/transit-pulse/pull/127). The local `digitraffic-traffic-20261201T19Z-0.parquet` copy contained two readable GeoJSON FeatureCollections.
 
 ### 5.3 Детектор инцидентов в Worker (#121)
 - [x] Правила + z-score задержки на участке/час + корреляция нескольких линий в одной точке → запись в `incidents`.
@@ -80,7 +82,7 @@ incidents ──► API ──► web: слой карты + панель опе
 - A replay of archived HSL HFP positions from 2026-10-27 06:00–07:00 UTC passed through the normalizer and Processor. The replay wrote 23,404 warm positions. Processor used source route and delay values because the available GTFS snapshot did not cover October 27. At 07:00 UTC, the Worker used its default thresholds and the absolute-delay rule for a thin baseline to create `hsl/1025+1030/20261027T0645Z`. The two routes averaged 382 seconds of delay. The incident was `unconfirmed` in the offline replay. Chrome opened its details from the MapLibre marker 2 seconds after the API returned it.
 
 ### 5.7 Опционально: 4-й город + ADR push vs pull (#106)
-- [ ] **Не в приёмке этапа 5.** Issue уже в milestone Stage 5; ADR 6a и адаптер — только если автор явно берёт задачу, иначе снова перенос.
+- [x] Deferred to the backlog. [#106](https://github.com/starmucks/transit-pulse/issues/106) stays open.
 
 **Готово, когда:** (если берём) ADR Accepted и 4-й feed на карте; иначе issue переносится или остаётся бэклогом.
 
@@ -88,6 +90,11 @@ incidents ──► API ──► web: слой карты + панель опе
 
 - [x] Реальные инциденты появляются на карте (задача 5.6 + данные 5.3).
 - [x] Повторная доставка события не порождает второе уведомление — автоматический тест (задача 5.4).
+
+## Closure
+
+- Required issues #119–#124 are closed. The acceptance evidence and baseline fix are on `main` via [PR #135](https://github.com/starmucks/transit-pulse/pull/135).
+- [Release v0.5](https://github.com/starmucks/transit-pulse/releases/tag/v0.5) · [Release notes](../releases/v0.5.md) · [Stage 5 milestone](https://github.com/starmucks/transit-pulse/milestone/6)
 
 ## ADR этапа
 

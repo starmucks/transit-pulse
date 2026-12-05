@@ -4,7 +4,7 @@ Real-time public transport monitoring on open data from Helsinki (HSL), Bergen (
 
 ## Status
 
-Early development. Stages 1–4 are done locally: live data from the three cities has been collected since October 2026 (always-on archive VPS, phase A); Processor / map / punctuality cover Helsinki, Bergen and Boston. Public compose is on-demand with archive replay ([ADR-0016](docs/adr/0016-run-the-public-demo-on-demand-with-archive-replay.md); local scaffold in [`deploy/demo/`](deploy/demo/)). Next: stage 5 (incidents and alerts). Progress: [milestones](https://github.com/starmucks/transit-pulse/milestones), [docs/progress.md](docs/progress.md).
+Stage 5 acceptance is complete. The map shows corridor incidents and the Worker supports Telegram alerts. Live data from three cities has been collected since October 2026. The public demo is designed to run on demand with archive replay. Stage 6 will evaluate arrival predictions. [Architecture decision](docs/adr/0016-run-the-public-demo-on-demand-with-archive-replay.md) · [Project progress](docs/progress.md)
 
 ## What works today
 
@@ -15,6 +15,7 @@ Early development. Stages 1–4 are done locally: live data from the three citie
 - **Replay** plays the archive back through the same pipeline at ×1…×50 or as fast as possible; a CI regression compares a tram-9 hour slice to golden stop events.
 - Measured weekday peak: HSL ~1,540 MQTT messages/s, ~1,240 published positions/s across the three cities. Stop detection vs HSL ground truth and live Processor lag are in [docs/benchmarks.md](docs/benchmarks.md).
 - **Live map** (local Aspire + `web/`): Helsinki / Bergen / Boston switcher, vehicles over SignalR, stop arrivals, route and **city** punctuality comparison. Source→map latency on 2026-11-27 after C3 cuts: **p50 402 ms / p95 1.22 s** (n=2 000; method in [docs/benchmarks.md](docs/benchmarks.md)). Demo script: [docs/demo-stage-3.md](docs/demo-stage-3.md). Compose replay scaffold: [docs/demo-compose.md](docs/demo-compose.md). Stage 4 notes: [docs/releases/v0.4.md](docs/releases/v0.4.md).
+- **Incidents and alerts**: open **Incidents** on the map to locate affected corridors, see their delay and check confirmation status. Configure a Telegram bot token for local subscriptions and delivery. A PostgreSQL outbox and Redis deduplication prevent a redelivered alert from sending a second notification. [Local Worker setup](src/TransitPulse.Worker/README.md) · [Stage 5 notes](docs/releases/v0.5.md)
 
 ![Live Helsinki map](docs/images/live-map-helsinki.png)
 
@@ -22,7 +23,6 @@ Early development. Stages 1–4 are done locally: live data from the three citie
 
 - Arrival predictions from a model trained on collected trip history, compared openly against the operators' own predictions.
 - Plain-language explanations of delays, built only from real data (weather, incidents, service alerts).
-- Telegram notifications for the lines and stops you care about.
 
 ## Data sources
 

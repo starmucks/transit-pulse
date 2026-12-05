@@ -98,3 +98,11 @@ Short notes per stage or week: what was done, what was learned about the system,
 **Problems**
 - Continuous aggregate for the current UTC day can lag until an explicit refresh in local Aspire.
 - Covering boxes for route-only Subscribe are feed-specific constants; still no route-keyed repartitioning (ADR-0013).
+
+## Stage 5 — Incidents and alerts (2026-11-30 … 2026-12-05)
+
+- Added durable anomaly and incident storage, the corridor detector, and Helsinki confirmation using Digitraffic.
+- Added Telegram subscriptions and delivery backed by a PostgreSQL outbox. `AlertDispatchC4Tests` verifies that redelivery produces a single notification.
+- Added the map layer and operator panel. A replay of archived Helsinki observations produced an unconfirmed incident affecting routes `1025` and `1030`, and the Chrome check opened it from its marker. See the [stage checklist](stages/stage-5.md) for the window and the schedule fallback used in the replay.
+- The archived replay exposed overlap between the detector window and its historical baseline. The fix in [PR #135](https://github.com/starmucks/transit-pulse/pull/135) gives the baseline an exclusive cutoff before the current window.
+- Acceptance passed. [Release v0.5](https://github.com/starmucks/transit-pulse/releases/tag/v0.5) · [Release notes](releases/v0.5.md)
