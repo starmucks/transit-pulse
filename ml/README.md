@@ -95,3 +95,46 @@ Optional `--calendar` accepts archived JSONL context snapshots with `feedId`, `k
 UTC offsets and use half-open validity intervals. For `public_holiday`, `value` is a boolean
 covering the local date. For `active_city_events`, it is a nonnegative city-wide count
 for the stated interval. Leave the input absent when no contemporaneous archive is available.
+
+## Reproduce the LightGBM experiment
+
+The experiment uses fixed archive windows from all four weeks of the frozen split.
+It fits candidate configurations on weeks 1–2, selects by MAE on week 3 and then
+refits on weeks 1–3. Week 4 is scored with the selected configuration.
+Bergen appears only in week 4 and tests transfer to a held-out city.
+
+With Python 3.13, the .NET SDK, Docker and `protoc` available, generate the Python
+GTFS-RT types from the repository schema. On Windows, the .NET restore already
+provides `protoc.exe` under the Grpc.Tools package's `tools/windows_x64` directory.
+Set `$archiveHome`, `$coverageReport` and `$inventory` to the archive root, the saved
+December 5 coverage report and the original archive manifest.
+
+```powershell
+python -m pip install -r ml/requirements-eta-experiment.txt
+$work = 'artifacts/eta-experiment'
+New-Item -ItemType Directory -Path "$work/proto","$work/replays","$work/datasets"
+$protoRoot = 'src/TransitPulse.Ingestor/Feeds/GtfsRt'
+protoc "--proto_path=$protoRoot" "--python_out=$work/proto" "$protoRoot/gtfs-realtime.proto"
+$env:PYTHONPATH = (Resolve-Path "$work/proto").Path
+python ml/prepare_eta_experiment.py $archiveHome $coverageReport $inventory "$work/plan"
+$plan = Get-Content -Raw "$work/plan/plan.json" | ConvertFrom-Json
+foreach ($window in $plan.windows.PSObject.Properties) {
+    $name = $window.Name
+    dotnet run --project ml/ReplayEtaPilot -c Release -- $archiveHome "$work/plan/$name.json" "$work/replays/$name" $window.Value.feed
+    if ($LASTEXITCODE -ne 0) { throw "Replay failed for $name" }
+    python ml/build_eta_experiment_rows.py $archiveHome $inventory "$work/plan/plan.json" $name "$work/replays" "$work/datasets"
+    if ($LASTEXITCODE -ne 0) { throw "Dataset build failed for $name" }
+}
+python ml/train_eta_model.py "$work/plan/plan.json" "$work/datasets" "$work/model"
+```
+
+The lookups use full Trip Updates snapshots for Helsinki and Boston and the latest
+complete trip version received through Bergen SIRI ET. Bergen versions expire
+after three minutes. The model, schedule plus delay and official forecast are
+scored together only where all three are present. `evaluation.json` reports
+availability on all eligible rows, alongside MAE and the share under 60 seconds
+of absolute error by city, mode and horizon.
+
+`model.txt` is the native LightGBM model. It emits seconds to arrival, floored at
+zero by the evaluator. Save it with `feature-schema.json` and `training-manifest.json`,
+which record the feature order, selected hyperparameters and input checksums.
