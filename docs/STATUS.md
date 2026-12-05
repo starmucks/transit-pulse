@@ -2,9 +2,10 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-05 · **Этап:** 6 · первая задача — [#137](https://github.com/starmucks/transit-pulse/issues/137)
+**Обновлено:** 2026-12-05 · **Этап:** 6 · следующая задача — [#138](https://github.com/starmucks/transit-pulse/issues/138)
 
 ## Сделано
+- **6.1** Archive inventory verified locally against `COVERAGE.md`. The HSL pilot and 518 candidate archive hours are recorded in the [stage 6 plan](stages/stage-6.md).
 - Stage 5 acceptance is complete. [Release v0.5](https://github.com/starmucks/transit-pulse/releases/tag/v0.5) · [Release notes](releases/v0.5.md)
 - **5.6** [#124](https://github.com/starmucks/transit-pulse/issues/124) / [#134](https://github.com/starmucks/transit-pulse/pull/134) merged: incidents API, map layer and operator panel. HSL warm-seed acceptance passed in Chrome.
 - [#135](https://github.com/starmucks/transit-pulse/pull/135) merged. The detector baseline excludes the current observation window, and an incident from archived HSL data was verified in Chrome. [Stage 5 acceptance](stages/stage-5.md)
@@ -14,11 +15,11 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Inventory the full archive and pin the HSL pilot in [#137](https://github.com/starmucks/transit-pulse/issues/137). [Approved stage 6 plan](stages/stage-6.md)
+1. Build the HSL replay dataset and validate Processor arrival labels in [#138](https://github.com/starmucks/transit-pulse/issues/138).
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
-- Сеть хостера сборщика теряет пакеты (инцидент 25.11 ~06Z→…; как 22.11).
+- Сбои сети хостера 22.11 и 25.11 зафиксированы в `COVERAGE.md` и исключены из окон обучения и оценки.
 - Фаза A: добить оплаченный период и свернуть always-on сбор (без замены VPS) — ADR-0016.
 - `StopEventSink` пока не пишет `delay_sec` → CAGG on-time/avg часто нули/`null` / UI `—`.
 - C3 p95 &lt; 2 s **достигнута** локально (1.22 s, 2026-11-27); держать consumer groups на tip при cold start Aspire.
@@ -38,4 +39,4 @@
 - Конкретный pay-per-use провайдер/домен для [#101](https://github.com/starmucks/transit-pulse/issues/101).
 - Пороги детектора инцидентов по видам транспорта (калибровка после 5.3).
 - C3 по городам при возрасте Entur.
-- C5, исключить окна: 17.10 18–19Z; 20.10 06Z – 21.10 19Z; 05.11 06–07Z; 06.11 18:56 – 08.11 03:38; 09.11 13:40 – 13.11 09:35; 13.11 11:40–19:54 HSL неполный; 22.11 ~12–21Z сеть хостера; **25.11 ~06Z→… сеть хостера (открыто)**.
+- C5 uses the outage notes from the archived `COVERAGE.md` through the [stage 6 inventory](../ml/README.md).
