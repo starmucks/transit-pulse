@@ -2,9 +2,10 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-05 · **Этап:** 6 · следующая задача — [#140](https://github.com/starmucks/transit-pulse/issues/140)
+**Обновлено:** 2026-12-05 · **Этап:** 6 · следующая задача — [#141](https://github.com/starmucks/transit-pulse/issues/141)
 
 ## Сделано
+- **6.4** Verified the versioned ETA features on real Helsinki, Bergen and Boston replays. [Stage 6 plan](stages/stage-6.md)
 - **6.3** The HSL pilot baseline comparison and exact holdout split are recorded in the [stage 6 plan](stages/stage-6.md).
 - **6.2** HSL replay produced 23,115 labeled next-stop examples. The [stage 6 plan](stages/stage-6.md) records HFP agreement and official forecast coverage.
 - **6.1** Archive inventory verified locally against `COVERAGE.md`. The HSL pilot and 518 candidate archive hours are recorded in the [stage 6 plan](stages/stage-6.md).
@@ -17,7 +18,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Build shared arrival prediction features in [#140](https://github.com/starmucks/transit-pulse/issues/140).
+1. Train and evaluate the arrival model in [#141](https://github.com/starmucks/transit-pulse/issues/141).
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы

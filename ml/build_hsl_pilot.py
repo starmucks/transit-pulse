@@ -38,33 +38,40 @@ def processor_arrivals(path):
     return by_vehicle, by_stop
 
 
+def labeled_progress(progress, arrivals, counts):
+    for row in progress:
+        position = row["enriched"]["position"]
+        schedule = row["enriched"]["schedule"]
+        key = stop_key(schedule, schedule["nextStop"])
+        decision = datetime.fromisoformat(row["decisionAt"])
+        if datetime.fromisoformat(position["observedAt"]) > decision:
+            raise ValueError("Position was observed after the decision")
+
+        times = arrivals.get((*key, position["vehicleId"]), ())
+        if not times:
+            counts["no_processor_arrival"] += 1
+        elif len(times) != 1:
+            counts["ambiguous_processor_arrival"] += 1
+        else:
+            arrival, = times
+            if not decision < arrival <= decision + HORIZON:
+                counts["outside_forecast_horizon"] += 1
+                continue
+            counts["labeled"] += 1
+            yield {
+                **row,
+                "label": {
+                    "arrivedAt": arrival.isoformat(),
+                    "etaSeconds": (arrival - decision).total_seconds(),
+                },
+            }
+
+
 def label_progress(replay, output, arrivals):
     counts = Counter()
     with output.open("x", encoding="utf-8", newline="\n") as dataset:
-        for row in rows(replay):
-            position = row["enriched"]["position"]
-            schedule = row["enriched"]["schedule"]
-            key = stop_key(schedule, schedule["nextStop"])
-            decision = datetime.fromisoformat(row["decisionAt"])
-            if datetime.fromisoformat(position["observedAt"]) > decision:
-                raise ValueError("Position was observed after the decision")
-
-            times = arrivals.get((*key, position["vehicleId"]), ())
-            if not times:
-                counts["no_processor_arrival"] += 1
-            elif len(times) != 1:
-                counts["ambiguous_processor_arrival"] += 1
-            else:
-                arrival, = times
-                if not decision < arrival <= decision + HORIZON:
-                    counts["outside_forecast_horizon"] += 1
-                    continue
-                row["label"] = {
-                    "arrivedAt": arrival.isoformat(),
-                    "etaSeconds": (arrival - decision).total_seconds(),
-                }
-                dataset.write(json.dumps(row, separators=(",", ":")) + "\n")
-                counts["labeled"] += 1
+        for row in labeled_progress(rows(replay), arrivals, counts):
+            dataset.write(json.dumps(row, separators=(",", ":")) + "\n")
     return counts
 
 
