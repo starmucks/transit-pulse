@@ -2,7 +2,7 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-05 · **Следующий этап:** 6 · прогноз прибытия
+**Обновлено:** 2026-12-05 · **Этап:** 6 · первая задача — [#137](https://github.com/starmucks/transit-pulse/issues/137)
 
 ## Сделано
 - Stage 5 acceptance is complete. [Release v0.5](https://github.com/starmucks/transit-pulse/releases/tag/v0.5) · [Release notes](releases/v0.5.md)
@@ -14,7 +14,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Open stage 6 with an HSL ETA pilot and check the full archive's coverage.
+1. Inventory the full archive and pin the HSL pilot in [#137](https://github.com/starmucks/transit-pulse/issues/137). [Approved stage 6 plan](stages/stage-6.md)
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
