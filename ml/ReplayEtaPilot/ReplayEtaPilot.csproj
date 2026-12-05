@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <ProjectReference Include="../../src/TransitPulse.Ingestor/TransitPulse.Ingestor.csproj" />
+    <ProjectReference Include="../../src/TransitPulse.Processor/TransitPulse.Processor.csproj" />
+  </ItemGroup>
+</Project>

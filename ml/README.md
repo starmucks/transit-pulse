@@ -21,6 +21,26 @@ snapshot available by the decision hour. Snapshots without declared dates are li
 The pilot also checks the receipt minute column in closed Parquet files before and after the
 prediction window.
 
-Archive coverage establishes input availability. [The next task](https://github.com/starmucks/transit-pulse/issues/138)
-generates Processor arrival labels, measures ambiguous joins and checks them against HFP stop
-events.
+## Build the Helsinki replay dataset
+
+With Docker running, replay the archive using its manifest and two new output directories.
+The tool starts a temporary local TimescaleDB instance and uses the existing GTFS importer,
+Ingestor position router and Processor partition state. It reads the archive across the
+warm-up, decision and trailing windows specified in the manifest.
+
+```powershell
+dotnet run --project ml/ReplayEtaPilot -c Release -- <archive-home> <manifest> artifacts/hsl-replay
+python ml/build_hsl_pilot.py artifacts/hsl-replay artifacts/hsl-dataset
+```
+
+`examples.jsonl` contains the first eligible progress observation per vehicle per receive minute,
+with an arrival label for the next stop when the Processor found a unique future arrival
+within 30 minutes. The decision time is the position's archived receive time. The observation
+timestamp, route progress, stop sequence and scheduled service-day time are preserved.
+
+`predictions.jsonl` contains resolved official forecasts keyed by trip, service date and stop
+occurrence, with their archive receipt and feed timestamps. HSL start times past midnight
+retain their original GTFS service date. A stop ID that appears more than once in a trip
+needs a stop sequence to resolve. The replay and dataset summaries report the unresolved and
+ambiguous joins, label coverage and timing agreement with HFP `ARR` stop-radius events.
+These comparisons validate the labels used by the [baseline task](https://github.com/starmucks/transit-pulse/issues/139).

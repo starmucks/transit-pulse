@@ -53,10 +53,21 @@ snapshot is `2026-11-26T0235Z.zip`.
 
 [#138](https://github.com/starmucks/transit-pulse/issues/138)
 
-- [ ] Replay positions through the existing Processor to obtain arrival labels and event-time route progress. Validate a sample of the labels against HSL HFP arrivals.
-- [ ] Match predictions to the scheduled trip and stop occurrence. Report unresolved and ambiguous joins, including repeated stops and after-midnight departures.
+- [x] Replay positions through the existing Processor to obtain arrival labels and event-time route progress. Validate a sample of the labels against HSL HFP arrivals.
+- [x] Match predictions to the scheduled trip and stop occurrence. Report unresolved and ambiguous joins, including repeated stops and after-midnight departures.
 
 **Done when** the pipeline produces a repeatable pilot dataset and reports coverage and label checks.
+
+The [replay dataset](../../ml/README.md) contains 23,115 labeled next-stop examples out of
+53,020 decision observations. The Processor emitted 41,150 arrivals over the full replay.
+During the decision hour, 19,500 of 19,839 distinct arrival keys matched a single HFP
+`ARR` event from the same vehicle. The median absolute timing difference was 7.9 seconds
+and the 90th percentile was 11.4 seconds.
+
+Of 736,584 resolved official stop forecasts received during the decision hour, 359,173 had
+a unique future Processor arrival within 30 minutes. Another 3,277 encountered more than
+one Processor arrival for the scheduled stop occurrence. The replay summary reports the
+unresolved schedule joins separately.
 
 ### 6.3 Compute baselines and freeze the evaluation split
 
