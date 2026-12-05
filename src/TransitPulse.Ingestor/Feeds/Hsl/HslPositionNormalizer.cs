@@ -105,7 +105,7 @@ internal sealed class HslPositionNormalizer : IPositionNormalizer
 
     // The topic names the operator that owns the vehicle. The payload's oper is the one running the trip: under
     // subcontracting two owners' vehicles with the same number share it, and their tracks would merge into one.
-    private static string? VehicleId(string? topic)
+    internal static string? VehicleId(string? topic)
     {
         // One more range than needed: Split leaves the rest of the topic in the last one instead of cutting it up.
         Span<Range> segments = stackalloc Range[TopicVehicleSegment + 2];
@@ -135,7 +135,7 @@ internal sealed class HslPositionNormalizer : IPositionNormalizer
         _ => OccupancyLevel.StandingRoomOnly,
     };
 
-    private static string? TripId(HfpVehiclePosition vp, DateTimeOffset observedAt)
+    internal static string? TripId(HfpVehiclePosition vp, DateTimeOffset observedAt)
     {
         if (vp is not { Route: { } route, Oday: { } odayText, Start: { } startText }
             || vp.Dir is not ("1" or "2")

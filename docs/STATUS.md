@@ -2,9 +2,10 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-05 · **Этап:** 6 · следующая задача — [#138](https://github.com/starmucks/transit-pulse/issues/138)
+**Обновлено:** 2026-12-05 · **Этап:** 6 · следующая задача — [#139](https://github.com/starmucks/transit-pulse/issues/139)
 
 ## Сделано
+- **6.2** HSL replay produced 23,115 labeled next-stop examples. The [stage 6 plan](stages/stage-6.md) records HFP agreement and official forecast coverage.
 - **6.1** Archive inventory verified locally against `COVERAGE.md`. The HSL pilot and 518 candidate archive hours are recorded in the [stage 6 plan](stages/stage-6.md).
 - Stage 5 acceptance is complete. [Release v0.5](https://github.com/starmucks/transit-pulse/releases/tag/v0.5) · [Release notes](releases/v0.5.md)
 - **5.6** [#124](https://github.com/starmucks/transit-pulse/issues/124) / [#134](https://github.com/starmucks/transit-pulse/pull/134) merged: incidents API, map layer and operator panel. HSL warm-seed acceptance passed in Chrome.
@@ -15,7 +16,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Build the HSL replay dataset and validate Processor arrival labels in [#138](https://github.com/starmucks/transit-pulse/issues/138).
+1. Compare both baselines on the HSL pilot and freeze the evaluation split in [#139](https://github.com/starmucks/transit-pulse/issues/139).
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
