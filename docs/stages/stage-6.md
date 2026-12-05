@@ -121,10 +121,29 @@ demonstrate the feature contract and leave city-level accuracy to the broader da
 
 [#141](https://github.com/starmucks/transit-pulse/issues/141)
 
-- [ ] Train a versioned model on the fixed data split. Compare model and baselines on identical eligible rows, and report coverage separately for missing forecasts.
-- [ ] Report by horizon, city and transport mode, including a held-out-city evaluation.
+- [x] Train a versioned model on the fixed data split. Compare model and baselines on identical eligible rows, and report coverage separately for missing forecasts.
+- [x] Report by horizon, city and transport mode, including a held-out-city evaluation.
 
 **Done when** the experiment can be reproduced and the held-out comparison reports sample counts, MAE and the share within one minute.
+
+The [first LightGBM experiment](../../ml/README.md#reproduce-the-lightgbm-experiment) used
+seven pinned decision windows. Configuration selection used 7,380 fit rows and 23,434
+tuning rows. The final model refitted on both, with 12,624 eligible observations held out.
+On the holdout, availability was 12,624 for LightGBM, 11,553 for schedule plus delay and
+11,442 for official forecasts.
+
+| Holdout city | Paired rows | LightGBM MAE (s) | Schedule + delay MAE (s) | Official MAE (s) |
+|---|---:|---:|---:|---:|
+| Overall | 10,504 | 34.8 | 56.0 | 40.8 |
+| Helsinki | 6,678 | 20.0 | 35.1 | 34.3 |
+| Boston | 3,738 | 60.9 | 93.8 | 52.6 |
+| Bergen (held-out city) | 88 | 40.8 | 40.7 | 36.2 |
+
+On the paired holdout, absolute error was under one minute for 87.5% of LightGBM
+predictions, 72.2% of schedule-plus-delay predictions and 81.3% of official predictions.
+The 0–2 minute horizon contributed 9,335 of the 10,504 paired rows. Official forecasts
+had lower MAE in every longer horizon in this sample. The generated report records the
+full breakdown by city, horizon and transport mode.
 
 ### 6.6 Export ONNX and verify inference parity
 

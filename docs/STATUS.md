@@ -2,9 +2,10 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-05 · **Этап:** 6 · следующая задача — [#141](https://github.com/starmucks/transit-pulse/issues/141)
+**Обновлено:** 2026-12-05 · **Этап:** 6 · следующая задача — [#142](https://github.com/starmucks/transit-pulse/issues/142)
 
 ## Сделано
+- **6.5** LightGBM MAE was 34.8 s on 10,504 paired holdout rows. [Stage 6 plan](stages/stage-6.md)
 - **6.4** Verified the versioned ETA features on real Helsinki, Bergen and Boston replays. [Stage 6 plan](stages/stage-6.md)
 - **6.3** The HSL pilot baseline comparison and exact holdout split are recorded in the [stage 6 plan](stages/stage-6.md).
 - **6.2** HSL replay produced 23,115 labeled next-stop examples. The [stage 6 plan](stages/stage-6.md) records HFP agreement and official forecast coverage.
@@ -18,7 +19,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Train and evaluate the arrival model in [#141](https://github.com/starmucks/transit-pulse/issues/141).
+1. Export LightGBM to ONNX and verify inference parity in [#142](https://github.com/starmucks/transit-pulse/issues/142).
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
