@@ -149,10 +149,16 @@ full breakdown by city, horizon and transport mode.
 
 [#142](https://github.com/starmucks/transit-pulse/issues/142)
 
-- [ ] Export the fitted model and store its version, feature schema and training-data manifest together.
-- [ ] Check Python and .NET feature and prediction parity on shared fixtures, including missing inputs.
+- [x] Export the fitted model and store its version, feature schema and training-data manifest together.
+- [x] Check Python and .NET feature and prediction parity on shared fixtures, including missing inputs.
 
 **Done when** the exported model loads in ONNX Runtime and the parity test passes within a documented tolerance.
+
+The [ONNX bundle](../../ml/README.md#export-and-verify-onnx) packages `eta-lgbm-v1` with
+the feature schema and training manifest. All 12,631 shared fixtures matched in Python
+and .NET ONNX Runtime with maximum error below 0.000001 seconds against native LightGBM.
+The .NET verifier checked the feature tensor element by element, including null-to-NaN
+encoding. Repeated exports produced identical checksums for all five files.
 
 ### 6.7 Serve versioned predictions in the API
 
