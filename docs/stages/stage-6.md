@@ -177,9 +177,17 @@ snapshot and an unconfigured bundle. The API inference code passed the full pari
 
 [#144](https://github.com/starmucks/transit-pulse/issues/144)
 
-- [ ] Retain predictions with their model version and match them to subsequent Processor arrivals. Expose error statistics and a degradation alert.
+- [x] Retain predictions with their model version and match them to subsequent Processor arrivals. Expose error statistics and a degradation alert.
 
 **Done when** replay demonstrates the online comparison from a recorded prediction to an observed arrival, with MAE visible for the model and both baselines where available.
+
+The [quality replay](../../ml/README.md#replay-the-api-quality-comparison) issued 120
+predictions through gRPC using `eta-lgbm-v1`. The API matched all 120 after the archived
+Processor arrivals were written. Model MAE was 22.7 seconds overall, 23.0 versus 42.2
+seconds on 116 schedule pairs, and 23.2 versus 38.2 seconds on 108 official HSL pairs.
+This sample exercises the online path on a small Helsinki holdout slice. The
+[quality endpoint](../../src/TransitPulse.Api/README.md#internal-eta-prediction) also
+reports coverage and degradation by feed and model version.
 
 ## Stage acceptance
 

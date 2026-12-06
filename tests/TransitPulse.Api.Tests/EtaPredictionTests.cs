@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using TransitPulse.Api.Eta;
+using TransitPulse.Infrastructure.Eta;
 
 namespace TransitPulse.Api.Tests;
 
@@ -90,6 +91,7 @@ public sealed class EtaPredictionTests
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<IEtaPredictionStore, PassthroughStore>();
         var bundle = configured ? Path.Combine(AppContext.BaseDirectory, "Fixtures", "Eta") : null;
         EtaPredictionService.AddTo(builder.Services, bundle);
         var app = builder.Build();
@@ -141,4 +143,13 @@ public sealed class EtaPredictionTests
             ["local_second_of_day"] = 36900,
         },
     };
+
+    private sealed class PassthroughStore : IEtaPredictionStore
+    {
+        public Task<double> RecordAsync(EtaPredictionRecord prediction, CancellationToken cancellationToken) =>
+            Task.FromResult(prediction.ModelEtaSeconds);
+
+        public Task<IReadOnlyList<EtaQuality>> ReadQualityAsync(DateTimeOffset asOf, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<EtaQuality>>([]);
+    }
 }

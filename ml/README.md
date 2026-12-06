@@ -159,3 +159,18 @@ writes shared fixtures. The .NET verifier independently encodes the input object
 matches every vector element and checks each CPU prediction within **0.000001 s**
 of LightGBM. The fixtures cover all holdout rows and include synthetic cases with
 complete inputs, missing inputs, boolean values and numerical split boundaries.
+
+## Replay the API quality comparison
+
+Use the Helsinki holdout exports from the training experiment and the verified ONNX
+bundle. The test records the forecasts through the API and then writes the archived
+Processor arrivals before reading the quality report. Postgres runs in a temporary
+Docker container.
+
+```powershell
+python ml/build_eta_quality_replay.py artifacts/eta-experiment/datasets/helsinki-holdout artifacts/eta-experiment/replays/helsinki-holdout artifacts/eta-quality-replay.jsonl
+$env:ETA_QUALITY_REPLAY_FIXTURE = (Resolve-Path 'artifacts/eta-quality-replay.jsonl').Path
+$env:ETA_QUALITY_REPLAY_BUNDLE = (Resolve-Path 'artifacts/eta-onnx').Path
+$env:ETA_QUALITY_REPLAY_REPORT = Join-Path $PWD 'artifacts/eta-quality-report.json'
+dotnet test --project tests/TransitPulse.Integration.Tests -c Release -- --filter-class '*EtaQualityReplayTests'
+```

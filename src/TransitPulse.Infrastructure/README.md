@@ -17,6 +17,10 @@
   API stop-panel reads use `StopEventReader` (index `stop_events_feed_stop_at` on `(feed_id, stop_id, at DESC)`).
   Route and feed punctuality use `PunctualityReader` against the CAGG; missing days return zeros, not null.
   Feed rollups weight per-route averages by arrival counts.
+- **`eta_predictions`** is a Timescale hypertable with 14-day retention. Its key covers
+  the decision time, stop occurrence and model version. The quality reader joins to
+  `stop_events` on the arrival ID and stop ID within 30 minutes of the decision.
+  Corrected Processor events are reflected on the next read.
 - **`vehicle_positions` is the warm thinned series** (hypertable by `observed_at`, 14-day retention, compress after 2 days).
   `VehiclePositionStore` batch-inserts with `ON CONFLICT DO NOTHING` on `(feed_id, vehicle_id, observed_at)`.
   `VehicleGeoStore` keeps the hot map layer: GEO `transitpulse:geo:{feedId}` plus hash `transitpulse:vehicle:{feedId}:{vehicleId}`

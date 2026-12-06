@@ -1,14 +1,18 @@
 using System.Globalization;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using TransitPulse.Domain;
+using TransitPulse.Infrastructure.Eta;
 
 namespace TransitPulse.Api.Eta;
 
-internal sealed class EtaPredictionService(OnnxEtaModel? model = null) : ArrivalPrediction.ArrivalPredictionBase
+internal sealed class EtaPredictionService(IEtaPredictionStore store, OnnxEtaModel? model = null) : ArrivalPrediction.ArrivalPredictionBase
 {
     public static IServiceCollection AddTo(IServiceCollection services, string? bundleDirectory)
     {
         services.AddGrpc(options => options.MaxReceiveMessageSize = 8 * 1024);
+        services.TryAddSingleton<IEtaPredictionStore, EtaPredictionStore>();
         if (!string.IsNullOrWhiteSpace(bundleDirectory))
         {
             services.AddSingleton(_ => OnnxEtaModel.Load(bundleDirectory));
@@ -17,7 +21,7 @@ internal sealed class EtaPredictionService(OnnxEtaModel? model = null) : Arrival
         return services;
     }
 
-    public override Task<ArrivalPredictionReply> Predict(ArrivalPredictionRequest request, ServerCallContext context)
+    public override async Task<ArrivalPredictionReply> Predict(ArrivalPredictionRequest request, ServerCallContext context)
     {
         if (model is null)
         {
@@ -38,17 +42,34 @@ internal sealed class EtaPredictionService(OnnxEtaModel? model = null) : Arrival
         if (target.FeedId is not ("hsl" or "entur-sky" or "mbta")
             || string.IsNullOrWhiteSpace(target.VehicleId) || string.IsNullOrWhiteSpace(target.TripId)
             || string.IsNullOrWhiteSpace(target.StopId) || !target.HasStopSequence || target.StopSequence < 0
-            || !DateOnly.TryParseExact(target.ServiceDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            || !DateOnly.TryParseExact(target.ServiceDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var serviceDate))
         {
             throw Error(StatusCode.InvalidArgument, "Invalid arrival target.");
         }
 
         DateTimeOffset decision;
+        DateTimeOffset? officialReceived = null;
+        double? officialEta = null;
         double[] features;
         try
         {
             decision = request.DecisionAt.ToDateTimeOffset();
             features = model.Encode(request.Features);
+            if (request.OfficialForecast is { } official)
+            {
+                if (official.ReceivedAt is null || official.ArrivalAt is null)
+                {
+                    throw Error(StatusCode.InvalidArgument, "Official forecast needs receipt and arrival timestamps.");
+                }
+
+                officialReceived = official.ReceivedAt.ToDateTimeOffset();
+                if (officialReceived > decision)
+                {
+                    throw Error(StatusCode.InvalidArgument, "Official forecast was received after the decision.");
+                }
+
+                officialEta = (official.ArrivalAt.ToDateTimeOffset() - decision).TotalSeconds;
+            }
         }
         catch (KeyNotFoundException e)
         {
@@ -60,7 +81,7 @@ internal sealed class EtaPredictionService(OnnxEtaModel? model = null) : Arrival
         }
         catch (InvalidOperationException)
         {
-            throw Error(StatusCode.InvalidArgument, "Invalid decision timestamp.");
+            throw Error(StatusCode.InvalidArgument, "Invalid decision or forecast timestamp.");
         }
 
         if (!request.Features.TryGetValue("next_stop_sequence", out var sequence) || sequence != target.StopSequence)
@@ -75,14 +96,26 @@ internal sealed class EtaPredictionService(OnnxEtaModel? model = null) : Arrival
 
         context.CancellationToken.ThrowIfCancellationRequested();
         var eta = model.Predict(features, count: 1)[0];
+        double? schedule = request.Features.TryGetValue("scheduled_arrival_in_s", out var scheduled)
+            && request.Features.TryGetValue("current_delay_s", out var delay) ? scheduled + delay : null;
+        if (schedule is { } scheduleEta && !double.IsFinite(scheduleEta))
+        {
+            throw Error(StatusCode.InvalidArgument, "Invalid schedule baseline.");
+        }
+
         try
         {
-            return Task.FromResult(new ArrivalPredictionReply
+            _ = decision.AddSeconds(eta);
+            var arrivalId = VehicleStopEvent.EventId(
+                target.FeedId, target.VehicleId, target.TripId, serviceDate, target.StopSequence, StopEventKind.Arrival);
+            eta = await store.RecordAsync(new EtaPredictionRecord(decision, arrivalId, target.StopId, target.FeedId,
+                model.Version, eta, schedule, officialEta, officialReceived), context.CancellationToken);
+            return new ArrivalPredictionReply
             {
                 ModelVersion = model.Version,
                 EtaSeconds = eta,
                 PredictedArrivalAt = Timestamp.FromDateTimeOffset(decision.AddSeconds(eta)),
-            });
+            };
         }
         catch (ArgumentOutOfRangeException)
         {
