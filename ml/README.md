@@ -138,3 +138,24 @@ of absolute error by city, mode and horizon.
 `model.txt` is the native LightGBM model. It emits seconds to arrival, floored at
 zero by the evaluator. Save it with `feature-schema.json` and `training-manifest.json`,
 which record the feature order, selected hyperparameters and input checksums.
+
+## Export and verify ONNX
+
+```powershell
+python -m pip install -r ml/requirements-eta-onnx.txt
+python ml/export_eta_onnx.py artifacts/eta-experiment/model artifacts/eta-experiment/datasets artifacts/eta-onnx
+dotnet run --project ml/VerifyEtaOnnx -c Release -- artifacts/eta-onnx
+```
+
+Keep `model.onnx`, `feature-schema.json`, `training-manifest.json` and
+`onnx-manifest.json` together. The manifest records model and schema versions and
+SHA-256 checksums. The graph takes a `double[N, 22]` tensor in schema order and
+returns a `double[N, 1]` tensor of nonnegative ETA seconds. Boolean features use
+0 or 1. Optional nulls become NaN. The tree graph preserves double-precision
+thresholds and LightGBM's missing-value branch rules. [ONNX TreeEnsemble](https://onnx.ai/onnx/operators/onnx_aionnxml_TreeEnsemble.html) · [LightGBM tree rules](https://github.com/lightgbm-org/LightGBM/blob/v4.6.0/include/LightGBM/tree.h)
+
+The export verifies Python ONNX Runtime predictions against native LightGBM and
+writes shared fixtures. The .NET verifier independently encodes the input objects,
+matches every vector element and checks each CPU prediction within **0.000001 s**
+of LightGBM. The fixtures cover all holdout rows and include synthetic cases with
+complete inputs, missing inputs, boolean values and numerical split boundaries.
