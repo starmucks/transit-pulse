@@ -1,7 +1,7 @@
 # TransitPulse.Api development notes
 
-- **Fourth deployable unit** (ADR-0009): REST catalogue, observed stop/punctuality reads, and SignalR map deltas. No AI
-  here — later stage-3 tasks.
+- **Fourth deployable unit** (ADR-0009) — REST catalogue, observed stop and punctuality reads, SignalR map deltas,
+  and internal gRPC arrival prediction.
 - **Read-only GTFS.** `GtfsCatalogueReader` locks `gtfs.routes` / `stops` / `trips` / `shapes` in ACCESS SHARE, then
   chooses the active snapshot, then reads (same rule as `TripScheduleReader`, ADR-0008). Never cache a `snapshot_id`
   across requests without putting it in the cache key.
@@ -31,3 +31,27 @@
   an in-flight tick cannot overwrite the cleared last-sent snapshot. The `web/` Vite app proxies this hub in
   Aspire and re-subscribes on pan/zoom and reconnect.
 - **Paths.** Versioned under `/api/v1/feeds/{feedId}/…`. OpenAPI document at `/openapi/v1.json`. Health at `/health`.
+
+## Internal ETA prediction
+
+Set `Eta__BundleDirectory` to an exported [ONNX bundle](../../ml/README.md#export-and-verify-onnx).
+The API loads the configured bundle at startup. The RPC is
+`transitpulse.eta.v1.ArrivalPrediction/Predict`. See the [protobuf contract](Eta/arrival_prediction.proto)
+and [feature schema](../../ml/eta_feature_schema.json). The caller supplies the decision time,
+scheduled stop occurrence and named features available at that decision. Booleans are 0 or 1.
+Omit optional features to encode them as NaN.
+
+The reply includes the ETA in seconds, absolute predicted arrival and model version.
+Missing required features, decision time or target return `FAILED_PRECONDITION`. Invalid
+values, identity or schema version return `INVALID_ARGUMENT`. Without a configured bundle
+the RPC returns `UNAVAILABLE`.
+
+gRPC requires HTTP/2. For a local plaintext listener, configure a dedicated HTTP/2
+endpoint alongside the HTTP endpoint, using an available port for each.
+
+```powershell
+$env:Kestrel__Endpoints__Http__Url = 'http://localhost:5122'
+$env:Kestrel__Endpoints__Http__Protocols = 'Http1'
+$env:Kestrel__Endpoints__Eta__Url = 'http://localhost:5123'
+$env:Kestrel__Endpoints__Eta__Protocols = 'Http2'
+```

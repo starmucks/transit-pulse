@@ -164,9 +164,14 @@ encoding. Repeated exports produced identical checksums for all five files.
 
 [#143](https://github.com/starmucks/transit-pulse/issues/143)
 
-- [ ] Integrate inference in the existing API and expose it via the stage's gRPC contract. Return the model version with each prediction.
+- [x] Integrate inference in the existing API and expose it via the stage's gRPC contract. Return the model version with each prediction.
 
 **Done when** an integration test exercises a versioned prediction and the API's behavior when prediction inputs are unavailable.
+
+The [internal gRPC service](../../src/TransitPulse.Api/README.md#internal-eta-prediction)
+accepts a point-in-time next-stop feature snapshot and returns ETA, absolute predicted
+arrival and model version. The integration tests exercise the ONNX response, an incomplete
+snapshot and an unconfigured bundle. The API inference code passed the full parity fixture.
 
 ### 6.8 Compare live predictions with observed arrivals
 
@@ -183,7 +188,7 @@ encoding. Repeated exports produced identical checksums for all five files.
 
 ## ADR and risks
 
-- Write the ETA ADR covering Python training, the versioned feature contract, and .NET ONNX inference.
+- [ADR-0020](../adr/0020-train-eta-offline-and-serve-onnx-in-the-api.md) proposes the offline training, versioned feature contract and API inference design.
 - Sparse or incompatible archives can prevent a valid time split. Inventory and record gaps before training.
 - Predictions retrieved after a decision time would give a misleading comparison. Preserve archive receipt time and test the cutoff.
 - Missing schedule versions and ambiguous trip descriptors can reduce coverage. Keep the unmatched counts visible and avoid guessing trip identity.

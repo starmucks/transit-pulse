@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.ML.OnnxRuntime;
+using TransitPulse.Api.Eta;
 
 if (args is not [var bundle])
 {
@@ -10,57 +10,27 @@ if (args is not [var bundle])
 
 using var manifest = Read("onnx-manifest.json");
 var contract = manifest.RootElement;
-string[] bundleFiles = ["model.onnx", "feature-schema.json", "training-manifest.json", "parity-fixtures.jsonl"];
-foreach (var name in bundleFiles)
+using (var file = File.OpenRead(Path.Combine(bundle, "parity-fixtures.jsonl")))
 {
-    using var file = File.OpenRead(Path.Combine(bundle, name));
     var actual = Convert.ToHexString(SHA256.HashData(file));
-    var expected = contract.GetProperty("sha256").GetProperty(name).GetString();
+    var expected = contract.GetProperty("sha256").GetProperty("parity-fixtures.jsonl").GetString();
     if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
     {
-        throw new InvalidDataException($"Bundle checksum does not match for {name}.");
+        throw new InvalidDataException("Bundle checksum does not match for parity-fixtures.jsonl.");
     }
 }
 
-using var schema = Read("feature-schema.json");
-using var training = Read("training-manifest.json");
-var fields = schema.RootElement.GetProperty("features").EnumerateObject().Select(field => (
-    field.Name,
-    Type: field.Value.GetProperty("type").GetString(),
-    Required: field.Value.GetProperty("missing").GetString() == "required")).ToArray();
-var version = contract.GetProperty("model_version").GetString();
-var schemaVersion = contract.GetProperty("feature_schema_version").GetString();
-if (training.RootElement.GetProperty("version").GetString() != version
-    || schema.RootElement.GetProperty("version").GetString() != schemaVersion
-    || !string.Equals(
-        training.RootElement.GetProperty("feature_schema_sha256").GetString(),
-        contract.GetProperty("sha256").GetProperty("feature-schema.json").GetString(),
-        StringComparison.OrdinalIgnoreCase))
-{
-    throw new InvalidDataException("Bundle versions or the training schema checksum do not agree.");
-}
-
-using var options = new SessionOptions { IntraOpNumThreads = 2 };
-using var session = new InferenceSession(Path.Combine(bundle, "model.onnx"), options);
-var metadata = session.ModelMetadata.CustomMetadataMap;
-if (metadata["model_version"] != version
-    || metadata["feature_schema_version"] != schemaVersion
-    || JsonSerializer.Deserialize<string[]>(metadata["feature_order"]) is not { } order
-    || !order.SequenceEqual(fields.Select(field => field.Name), StringComparer.Ordinal))
-{
-    throw new InvalidDataException("ONNX feature order or versions differ from the bundle.");
-}
-
+using var model = OnnxEtaModel.Load(bundle);
 var tolerance = contract.GetProperty("tolerance_seconds").GetDouble();
 var count = contract.GetProperty("fixtures").GetInt32();
-if (!double.IsFinite(tolerance) || tolerance <= 0 || tolerance > 1e-6 || count <= 0 || fields.Length == 0)
+if (!double.IsFinite(tolerance) || tolerance <= 0 || tolerance > 1e-6 || count <= 0)
 {
     throw new InvalidDataException("Invalid fixture count, feature count or prediction tolerance.");
 }
 
 var ids = new List<string>(count);
 var expectedEta = new List<double>(count);
-var inputData = new double[checked(count * fields.Length)];
+var inputData = new double[checked(count * model.FeatureCount)];
 var missingRows = 0;
 var offset = 0;
 foreach (var line in File.ReadLines(Path.Combine(bundle, "parity-fixtures.jsonl")))
@@ -70,32 +40,39 @@ foreach (var line in File.ReadLines(Path.Combine(bundle, "parity-fixtures.jsonl"
     var id = row.GetProperty("id").GetString() ?? throw new InvalidDataException("Fixture id is missing.");
     var raw = row.GetProperty("features");
     var expected = row.GetProperty("encoded");
-    if (ids.Count >= count || raw.EnumerateObject().Count() != fields.Length || expected.GetArrayLength() != fields.Length)
+    if (ids.Count >= count || raw.EnumerateObject().Count() != model.FeatureCount || expected.GetArrayLength() != model.FeatureCount)
     {
         throw new InvalidDataException($"Unexpected feature width or fixture count at {id}.");
     }
 
-    var hasMissing = false;
-    for (var index = 0; index < fields.Length; index++)
+    var values = new Dictionary<string, double>(StringComparer.Ordinal);
+    foreach (var feature in raw.EnumerateObject())
     {
-        var (name, type, required) = fields[index];
-        var value = raw.GetProperty(name);
-        var encoded = (type, value.ValueKind) switch
+        if (feature.Value.ValueKind == JsonValueKind.Null)
         {
-            (_, JsonValueKind.Null) when !required => double.NaN,
-            ("boolean", JsonValueKind.True) => 1,
-            ("boolean", JsonValueKind.False) => 0,
-            ("integer", JsonValueKind.Number) when value.TryGetInt64(out var number) => number,
-            ("number", JsonValueKind.Number) => value.GetDouble(),
-            _ => throw new InvalidDataException($"Invalid value for {name} at {id}."),
-        };
+            continue;
+        }
+
+        values.Add(feature.Name, feature.Value.ValueKind switch
+        {
+            JsonValueKind.True => 1,
+            JsonValueKind.False => 0,
+            _ => feature.Value.GetDouble(),
+        });
+    }
+
+    var vector = model.Encode(values);
+    var hasMissing = false;
+    for (var index = 0; index < vector.Length; index++)
+    {
+        var encoded = vector[index];
         var reference = expected[index];
         var matches = reference.ValueKind == JsonValueKind.Null
             ? double.IsNaN(encoded)
             : double.IsFinite(encoded) && encoded == reference.GetDouble();
         if (!matches)
         {
-            throw new InvalidDataException($"Feature parity failed for {name} at {id}.");
+            throw new InvalidDataException($"Feature parity failed for column {index} at {id}.");
         }
 
         hasMissing |= double.IsNaN(encoded);
@@ -112,17 +89,7 @@ if (ids.Count != count || missingRows == 0 || missingRows == count)
     throw new InvalidDataException("Expected all fixtures, including both complete and partially missing inputs.");
 }
 
-var input = contract.GetProperty("input").GetString()!;
-var output = contract.GetProperty("output").GetString()!;
-using var tensor = OrtValue.CreateTensorValueFromMemory<double>(inputData, [count, fields.Length]);
-using var run = new RunOptions();
-using var result = session.Run(run, new Dictionary<string, OrtValue>(StringComparer.Ordinal) { [input] = tensor }, [output]);
-var eta = result[0].GetTensorDataAsSpan<double>();
-if (eta.Length != count)
-{
-    throw new InvalidDataException("ONNX Runtime did not return one prediction per fixture.");
-}
-
+var eta = model.Predict(inputData, count);
 var maximumError = 0.0;
 for (var index = 0; index < count; index++)
 {

@@ -2,9 +2,10 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-06 · **Этап:** 6 · следующая задача — [#143](https://github.com/starmucks/transit-pulse/issues/143)
+**Обновлено:** 2026-12-06 · **Этап:** 6 · следующая задача — [#144](https://github.com/starmucks/transit-pulse/issues/144)
 
 ## Сделано
+- **6.7** API serves versioned ETA over internal gRPC with ONNX inference. [Stage 6 plan](stages/stage-6.md)
 - **6.6** Verified the versioned ONNX ETA model in Python and .NET on 12,631 shared fixtures. [Stage 6 plan](stages/stage-6.md)
 - **6.5** LightGBM MAE was 34.8 s on 10,504 paired holdout rows. [Stage 6 plan](stages/stage-6.md)
 - **6.4** Verified the versioned ETA features on real Helsinki, Bergen and Boston replays. [Stage 6 plan](stages/stage-6.md)
@@ -20,7 +21,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Serve versioned ETA predictions from the API in [#143](https://github.com/starmucks/transit-pulse/issues/143).
+1. Compare recorded ETA predictions with observed arrivals in [#144](https://github.com/starmucks/transit-pulse/issues/144).
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
