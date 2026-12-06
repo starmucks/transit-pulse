@@ -1,0 +1,11 @@
+{
+  "model_version": "eta-test-v1",
+  "feature_schema_version": "eta-features-v1",
+  "input": "features",
+  "output": "eta_seconds",
+  "sha256": {
+    "model.onnx": "fd1e15ebdeac7456594771c6836e91d786fe0ea7f0e8684b977d4c0eba7f0375",
+    "training-manifest.json": "ba6675b08c435538d911c08ef904612d00b8454b89f25ebee9a41db89c8476ec",
+    "feature-schema.json": "8c1c26acebdfc2e161c8e9bf3a1e0a6b7db2dc89729c113c0c3fd644acda3435"
+  }
+}

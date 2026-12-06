@@ -1,5 +1,6 @@
 using StackExchange.Redis;
 using TransitPulse.Api;
+using TransitPulse.Api.Eta;
 using TransitPulse.Api.Map;
 using TransitPulse.Infrastructure.Gtfs;
 using TransitPulse.Infrastructure.Incidents;
@@ -17,6 +18,7 @@ builder.AddRedisDistributedCache("redis");
 builder.AddRedisClient("redis");
 builder.Services.AddHybridCache();
 builder.Services.AddOpenApi();
+EtaPredictionService.AddTo(builder.Services, builder.Configuration["Eta:BundleDirectory"]);
 // Aspire client integrations register checks; this ensures MapHealthChecks has a builder even without them.
 builder.Services.AddHealthChecks();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -40,12 +42,15 @@ builder.Services
     });
 
 var app = builder.Build();
+// Load the configured bundle before accepting traffic. A missing setting leaves prediction disabled.
+_ = app.Services.GetService<OnnxEtaModel>();
 
 app.MapOpenApi();
 app.MapHealthChecks("/health");
 app.MapCatalogueEndpoints();
 app.MapRealtimeEndpoints();
 app.MapIncidentEndpoints();
+app.MapGrpcService<EtaPredictionService>();
 app.MapHub<VehicleMapHub>("/hubs/vehicles");
 
 await app.RunAsync();

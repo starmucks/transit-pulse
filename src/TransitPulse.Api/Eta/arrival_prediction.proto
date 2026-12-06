@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package transitpulse.eta.v1;
+option csharp_namespace = "TransitPulse.Api.Eta";
+
+import "google/protobuf/timestamp.proto";
+
+// Internal inference on a point-in-time next-stop feature snapshot.
+service ArrivalPrediction {
+  rpc Predict (ArrivalPredictionRequest) returns (ArrivalPredictionReply);
+}
+
+message ArrivalPredictionRequest {
+  string feature_schema_version = 1;
+  google.protobuf.Timestamp decision_at = 2;
+  // Use the schema's names and units. Omit optional values when unavailable.
+  // Encode booleans as 0 or 1.
+  map<string, double> features = 3;
+  ArrivalTarget target = 4;
+}
+
+message ArrivalTarget {
+  string feed_id = 1;
+  string vehicle_id = 2;
+  string trip_id = 3;
+  string service_date = 4; // Local GTFS service date, yyyy-MM-dd.
+  string stop_id = 5;
+  optional int32 stop_sequence = 6;
+}
+
+message ArrivalPredictionReply {
+  string model_version = 1;
+  double eta_seconds = 2;
+  google.protobuf.Timestamp predicted_arrival_at = 3;
+}
