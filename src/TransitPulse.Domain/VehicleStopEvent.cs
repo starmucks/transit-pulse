@@ -38,8 +38,12 @@ public sealed record VehicleStopEvent(
     /// The vehicle is part of it because two vehicles can report the same trip. The time is not: a repeat may place the
     /// event a little differently, and it is still the same event.
     /// </remarks>
-    public string Id => string.Create(
-        CultureInfo.InvariantCulture, $"{FeedId}/{VehicleId}/{TripId}/{ServiceDate:yyyy-MM-dd}/{StopSequence}/{KindName(Kind)}");
+    public string Id => EventId(FeedId, VehicleId, TripId, ServiceDate, StopSequence, Kind);
+
+    /// <summary>Builds the stable identity for a vehicle's scheduled stop occurrence and event kind.</summary>
+    public static string EventId(string feedId, string vehicleId, string tripId, DateOnly serviceDate,
+        int stopSequence, StopEventKind kind) => string.Create(
+        CultureInfo.InvariantCulture, $"{feedId}/{vehicleId}/{tripId}/{serviceDate:yyyy-MM-dd}/{stopSequence}/{KindName(kind)}");
 
     /// <summary>The event found for <paramref name="position"/>'s vehicle on <paramref name="trip"/>.</summary>
     /// <param name="position">The position that completed the event: gives the feed and the vehicle.</param>

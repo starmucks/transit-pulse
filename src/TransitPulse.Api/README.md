@@ -46,6 +46,21 @@ Missing required features, decision time or target return `FAILED_PRECONDITION`.
 values, identity or schema version return `INVALID_ARGUMENT`. Without a configured bundle
 the RPC returns `UNAVAILABLE`.
 
+The RPC records the forecast before replying. Retries for the same decision time,
+model version and stop occurrence return the first stored ETA. The schedule baseline
+uses the supplied schedule time and current delay. Callers can also supply the
+official forecast's receipt and arrival times. Its receipt must be at or before
+the decision.
+
+`GET /api/v1/eta/quality?asOf=<UTC timestamp>` reports the preceding hour of decisions,
+grouped by feed and model version. The default cutoff is now. It returns prediction
+and match counts, model MAE and paired MAEs for the schedule and official baselines.
+The comparator uses a subsequent Processor arrival within 30 minutes at the same
+vehicle's scheduled stop occurrence. A group is `degraded` when the model's paired
+MAE exceeds the schedule baseline and the group has at least 30 distinct paired
+arrivals. With a configured model the API checks once per minute and logs a warning
+when a group enters that state.
+
 gRPC requires HTTP/2. For a local plaintext listener, configure a dedicated HTTP/2
 endpoint alongside the HTTP endpoint, using an available port for each.
 

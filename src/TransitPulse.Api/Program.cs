@@ -1,7 +1,9 @@
+using Npgsql;
 using StackExchange.Redis;
 using TransitPulse.Api;
 using TransitPulse.Api.Eta;
 using TransitPulse.Api.Map;
+using TransitPulse.Infrastructure.Database;
 using TransitPulse.Infrastructure.Gtfs;
 using TransitPulse.Infrastructure.Incidents;
 using TransitPulse.Infrastructure.Redis;
@@ -18,7 +20,12 @@ builder.AddRedisDistributedCache("redis");
 builder.AddRedisClient("redis");
 builder.Services.AddHybridCache();
 builder.Services.AddOpenApi();
-EtaPredictionService.AddTo(builder.Services, builder.Configuration["Eta:BundleDirectory"]);
+var etaBundle = builder.Configuration["Eta:BundleDirectory"];
+EtaPredictionService.AddTo(builder.Services, etaBundle);
+if (!string.IsNullOrWhiteSpace(etaBundle))
+{
+    builder.Services.AddHostedService<EtaQualityMonitor>();
+}
 // Aspire client integrations register checks; this ensures MapHealthChecks has a builder even without them.
 builder.Services.AddHealthChecks();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -43,7 +50,10 @@ builder.Services
 
 var app = builder.Build();
 // Load the configured bundle before accepting traffic. A missing setting leaves prediction disabled.
-_ = app.Services.GetService<OnnxEtaModel>();
+if (app.Services.GetService<OnnxEtaModel>() is not null)
+{
+    await SchemaMigrator.MigrateAsync(app.Services.GetRequiredService<NpgsqlDataSource>(), app.Lifetime.ApplicationStopping);
+}
 
 app.MapOpenApi();
 app.MapHealthChecks("/health");
@@ -51,6 +61,7 @@ app.MapCatalogueEndpoints();
 app.MapRealtimeEndpoints();
 app.MapIncidentEndpoints();
 app.MapGrpcService<EtaPredictionService>();
+app.MapEtaQuality();
 app.MapHub<VehicleMapHub>("/hubs/vehicles");
 
 await app.RunAsync();

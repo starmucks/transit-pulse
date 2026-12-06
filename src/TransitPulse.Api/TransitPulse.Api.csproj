@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="TransitPulse.Api.Tests" />
+    <InternalsVisibleTo Include="TransitPulse.Integration.Tests" />
     <InternalsVisibleTo Include="VerifyEtaOnnx" />
   </ItemGroup>
 

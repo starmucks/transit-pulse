@@ -10,6 +10,7 @@
 
   <!-- Tests against real infrastructure in Docker (Testcontainers); Docker must be running. -->
   <ItemGroup>
+    <PackageReference Include="Grpc.Net.Client" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
@@ -28,6 +29,8 @@
   <!-- The GTFS fixture slice lives with the unit tests; linked, not copied. -->
   <ItemGroup>
     <None Include="..\TransitPulse.Infrastructure.Tests\Fixtures\gtfs\**" LinkBase="Fixtures\gtfs" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\TransitPulse.Api.Tests\Fixtures\Eta\*" LinkBase="Fixtures\Eta" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\ml\eta_feature_schema.json" Link="Fixtures\Eta\feature-schema.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

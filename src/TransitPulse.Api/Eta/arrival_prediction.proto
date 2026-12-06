@@ -17,6 +17,12 @@ message ArrivalPredictionRequest {
   // Encode booleans as 0 or 1.
   map<string, double> features = 3;
   ArrivalTarget target = 4;
+  OfficialArrivalForecast official_forecast = 5;
+}
+
+message OfficialArrivalForecast {
+  google.protobuf.Timestamp received_at = 1;
+  google.protobuf.Timestamp arrival_at = 2;
 }
 
 message ArrivalTarget {
