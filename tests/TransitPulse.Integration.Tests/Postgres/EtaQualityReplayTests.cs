@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Google.Protobuf;
@@ -14,6 +16,7 @@ using TransitPulse.Domain;
 using TransitPulse.Infrastructure.Database;
 using TransitPulse.Infrastructure.Eta;
 using TransitPulse.Infrastructure.StopEvents;
+using TransitPulse.Integration.Tests.Redis;
 
 namespace TransitPulse.Integration.Tests.Postgres;
 
@@ -113,9 +116,42 @@ public sealed class EtaQualityReplayTests(PostgresFixture postgres) : IClassFixt
             JsonSerializer.Deserialize<ArchivedCase>(line, _json) ?? throw new InvalidDataException("Null replay case.")).ToArray();
         Assert.NotEmpty(cases);
 
-        var db = await postgres.CreateDatabaseAsync();
-        await using var app = await StartAsync(db, bundle!);
-        using var http = app.GetTestClient();
+        var (db, connectionString) = await postgres.CreateDatabaseWithConnectionAsync();
+        var api = Environment.GetEnvironmentVariable("ETA_QUALITY_REPLAY_API");
+        await using var app = api is null ? await StartAsync(db, bundle!) : null;
+        await using var redis = api is null ? null : new RedisFixture();
+        if (redis is not null)
+        {
+            await redis.InitializeAsync();
+        }
+
+        using var process = api is null ? null : StartPublishedApi(api, connectionString, redis!.ConnectionString, bundle!);
+        try
+        {
+            using var http = process is null
+                ? app!.GetTestClient()
+                : new HttpClient
+                {
+                    BaseAddress = await ReadListeningAddressAsync(process),
+                    DefaultRequestVersion = HttpVersion.Version20,
+                    DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
+                };
+            if (process is not null)
+            {
+                using var health = await http.GetAsync("/health", Ct);
+                health.EnsureSuccessStatusCode();
+            }
+
+            await VerifyArchivedCasesAsync(db, http, cases);
+        }
+        finally
+        {
+            await StopPublishedApiAsync(process);
+        }
+    }
+
+    private static async Task VerifyArchivedCasesAsync(NpgsqlDataSource db, HttpClient http, ArchivedCase[] cases)
+    {
         using var channel = GrpcChannel.ForAddress(http.BaseAddress!, new GrpcChannelOptions { HttpClient = http });
         foreach (var sample in cases)
         {
@@ -166,6 +202,52 @@ public sealed class EtaQualityReplayTests(PostgresFixture postgres) : IClassFixt
         if (Environment.GetEnvironmentVariable("ETA_QUALITY_REPLAY_REPORT") is { } path)
         {
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(report, _json), Ct);
+        }
+    }
+
+    private static Process StartPublishedApi(string api, string postgres, string redis, string bundle)
+    {
+        var executable = Path.GetFullPath(api);
+        var start = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = Path.GetDirectoryName(executable)!,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        };
+        start.ArgumentList.Add(executable);
+        start.Environment["ConnectionStrings__transitpulse"] = postgres;
+        start.Environment["ConnectionStrings__redis"] = redis;
+        start.Environment["Eta__BundleDirectory"] = Path.GetFullPath(bundle);
+        start.Environment["DOTNET_ENVIRONMENT"] = "Production";
+        start.Environment["Kestrel__Endpoints__Eta__Url"] = "http://127.0.0.1:0";
+        start.Environment["Kestrel__Endpoints__Eta__Protocols"] = "Http2";
+        start.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
+        return Process.Start(start) ?? throw new InvalidOperationException("Failed to start the published API.");
+    }
+
+    private static async Task<Uri> ReadListeningAddressAsync(Process api)
+    {
+        const string prefix = "Now listening on: ";
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        while (await api.StandardOutput.ReadLineAsync(deadline.Token) is { } line)
+        {
+            var index = line.IndexOf(prefix, StringComparison.Ordinal);
+            if (index >= 0)
+            {
+                return new Uri(line[(index + prefix.Length)..]);
+            }
+        }
+
+        throw new InvalidOperationException("The published API exited before listening.");
+    }
+
+    private static async Task StopPublishedApiAsync(Process? api)
+    {
+        if (api is { HasExited: false })
+        {
+            api.Kill(entireProcessTree: true);
+            await api.WaitForExitAsync(CancellationToken.None);
         }
     }
 

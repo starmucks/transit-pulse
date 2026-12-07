@@ -4,7 +4,7 @@ Real-time public transport monitoring on open data from Helsinki (HSL), Bergen (
 
 ## Status
 
-Stage 5 acceptance is complete. The map shows corridor incidents and the Worker supports Telegram alerts. Live data from three cities has been collected since October 2026. The public demo is designed to run on demand with archive replay. Stage 6 will evaluate arrival predictions. [Architecture decision](docs/adr/0016-run-the-public-demo-on-demand-with-archive-replay.md) · [Project progress](docs/progress.md)
+Stage 5 acceptance is complete. The map shows corridor incidents and the Worker supports Telegram alerts. Live data from three cities has been collected since October 2026. The public demo is designed to run on demand with archive replay. Stage 6 measures arrival prediction accuracy on held-out trips. [ETA results](docs/stages/stage-6.md#published-helsinki-holdout-results) · [Architecture decision](docs/adr/0016-run-the-public-demo-on-demand-with-archive-replay.md) · [Project progress](docs/progress.md)
 
 ## What works today
 
