@@ -2,11 +2,10 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-07 · **Этап:** 6 · локальная приёмка пройдена
+**Обновлено:** 2026-12-07 · **Этап 6 закрыт** · далее планирование этапа 7
 
 ## Сделано
-- **Stage 6 acceptance** Helsinki holdout metrics are documented. The published Release API matched 120 versioned forecasts with archived arrivals. [Acceptance evidence](stages/stage-6.md#stage-acceptance)
-- **6.8** Replay matched 120 versioned API predictions with archived arrivals and reported MAE for both baselines. [Stage 6 plan](stages/stage-6.md)
+- **Stage 6 complete.** The published Release API matched 120 versioned forecasts with archived arrivals. [Acceptance evidence](stages/stage-6.md#stage-acceptance) · [Release v0.6](https://github.com/starmucks/transit-pulse/releases/tag/v0.6)
 - **6.7** API serves versioned ETA over internal gRPC with ONNX inference. [Stage 6 plan](stages/stage-6.md)
 - **6.6** Verified the versioned ONNX ETA model in Python and .NET on 12,631 shared fixtures. [Stage 6 plan](stages/stage-6.md)
 - **6.5** LightGBM MAE was 34.8 s on 10,504 paired holdout rows. [Stage 6 plan](stages/stage-6.md)
@@ -23,7 +22,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Review and merge the [stage 6 acceptance evidence](stages/stage-6.md#stage-acceptance) before closing the stage.
+1. Plan [stage 7](../PROJECT_BRIEF.md#этап-7-llm-слой-неделя-78), starting with the assistant's data tools and grounded answers.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы

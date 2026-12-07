@@ -1,6 +1,6 @@
 # Stage 6 — Arrival prediction
 
-> **Status** — Approved 2026-12-05 · **Brief** — §§2.2, 6.7, 6.11 and 10 · [GitHub milestone](https://github.com/starmucks/transit-pulse/milestone/7)
+> **Status** — Closed 2026-12-07 · **Brief** — §§2.2, 6.7, 6.11 and 10 · [GitHub milestone](https://github.com/starmucks/transit-pulse/milestone/7)
 
 ## Goal
 
@@ -241,6 +241,11 @@ dotnet test --project tests/TransitPulse.Integration.Tests -c Release -- --filte
 Acceptance covers the locally deployed API and the next-stop model. Public demo
 hosting follows [ADR-0016](../adr/0016-run-the-public-demo-on-demand-with-archive-replay.md).
 The [v0.6 release notes](../releases/v0.6.md) summarize the model and acceptance results.
+
+## Closure
+
+- [PR #154](https://github.com/starmucks/transit-pulse/pull/154) merged the acceptance evidence with all six CI checks passing.
+- [Release v0.6](https://github.com/starmucks/transit-pulse/releases/tag/v0.6) points to the acceptance commit `a42d99e`. [Milestone 7](https://github.com/starmucks/transit-pulse/milestone/7) is closed with all eight issues complete.
 
 ## ADR and risks
 
