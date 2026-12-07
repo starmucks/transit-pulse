@@ -191,8 +191,56 @@ reports coverage and degradation by feed and model version.
 
 ## Stage acceptance
 
-- [ ] Publish held-out MAE and sample counts at 1, 5, 10 and 20 minutes. Demonstrate improvement over scheduled arrival plus current delay and include the official HSL comparison.
-- [ ] Serve a versioned production model and verify its predictions against observed arrivals.
+- [x] Publish held-out MAE and sample counts at 1, 5, 10 and 20 minutes. Demonstrate improvement over scheduled arrival plus current delay and include the official HSL comparison.
+- [x] Serve a versioned production model and verify its predictions against observed arrivals.
+
+### Published Helsinki holdout results
+
+`eta-lgbm-v1` was evaluated on the frozen December 2, 2026 Helsinki holdout
+from 08:15 to 08:35 UTC. Horizons group forecasts by the observed time to
+arrival. Each row uses only forecasts with both baselines available at the
+decision time. MAE is in seconds.
+
+| Horizon | Observed time to arrival | Paired forecasts | v1 MAE | Schedule + delay MAE | Official HSL MAE |
+|---|---|---:|---:|---:|---:|
+| 1 min | 0–2 min | 6,201 | 15.8 | 31.5 | 31.4 |
+| 5 min | 2–5 min | 422 | 66.1 | 57.3 | 67.0 |
+| 10 min | 5–10 min | 38 | 115.4 | 93.0 | 103.8 |
+| 20 min | 10–20 min | 14 | 222.1 | 606.7 | 157.0 |
+| Overall | Up to 30 min | 6,678 | 20.0 | 35.1 | 34.3 |
+
+Across all 7,562 labeled Helsinki forecasts, v1, schedule plus delay and
+official HSL covered 7,562, 7,532 and 6,682 cases, respectively. The overall
+row includes three paired cases from 20–30 minutes. On all 7,532 schedule
+pairs, v1 reduced MAE from 35.5 to 20.0 seconds. Schedule plus delay had
+lower MAE in the paired 2–5 and 5–10 minute bands, and official HSL had
+lower MAE in both bands from 5 to 20 minutes. The 10–20 minute result is
+based on 14 forecasts. See the [reproduction commands](../../ml/README.md#reproduce-the-lightgbm-experiment)
+and the `city/hsl` groups in the resulting `evaluation.json`.
+
+### Deployed API replay
+
+The local acceptance replay runs the published Release API in the Production
+environment on a loopback HTTP/2 endpoint, with temporary TimescaleDB and Redis.
+The process loads the verified `eta-lgbm-v1` bundle and passes `/health`.
+All 120 gRPC responses carried the expected model version. The quality endpoint
+reported zero matches before the archived Processor arrivals were written and
+120 matches afterward. MAE was 22.7 s overall, 23.0 s against 42.2 s on 116
+schedule pairs, and 23.2 s against 38.2 s on 108 official HSL pairs.
+
+Prepare the replay fixture and verified bundle with the [replay commands](../../ml/README.md#replay-the-api-quality-comparison).
+Keep the `ETA_QUALITY_REPLAY_FIXTURE`, `ETA_QUALITY_REPLAY_BUNDLE` and
+`ETA_QUALITY_REPLAY_REPORT` settings from that procedure, then run:
+
+```powershell
+dotnet publish src/TransitPulse.Api/TransitPulse.Api.csproj -c Release -o artifacts/eta-acceptance-api
+$env:ETA_QUALITY_REPLAY_API = (Resolve-Path 'artifacts/eta-acceptance-api/TransitPulse.Api.dll').Path
+dotnet test --project tests/TransitPulse.Integration.Tests -c Release -- --filter-class '*EtaQualityReplayTests'
+```
+
+Acceptance covers the locally deployed API and the next-stop model. Public demo
+hosting follows [ADR-0016](../adr/0016-run-the-public-demo-on-demand-with-archive-replay.md).
+The [v0.6 release notes](../releases/v0.6.md) summarize the model and acceptance results.
 
 ## ADR and risks
 

@@ -15,7 +15,10 @@ public sealed class PostgresFixture : IAsyncLifetime
     public ValueTask InitializeAsync() => new(_container.StartAsync());
 
     /// <summary>Creates an empty database and returns a data source for it.</summary>
-    public async Task<NpgsqlDataSource> CreateDatabaseAsync()
+    public async Task<NpgsqlDataSource> CreateDatabaseAsync() => (await CreateDatabaseWithConnectionAsync()).DataSource;
+
+    /// <summary>Creates an empty database and returns its data source and the connection string for a separate process.</summary>
+    public async Task<(NpgsqlDataSource DataSource, string ConnectionString)> CreateDatabaseWithConnectionAsync()
     {
         var name = $"test_{Interlocked.Increment(ref _databases)}";
         await using (var server = NpgsqlDataSource.Create(_container.GetConnectionString()))
@@ -24,13 +27,14 @@ public sealed class PostgresFixture : IAsyncLifetime
             await create.ExecuteNonQueryAsync();
         }
 
-        var dataSource = NpgsqlDataSource.Create(new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = name }.ConnectionString);
+        var connectionString = new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = name }.ConnectionString;
+        var dataSource = NpgsqlDataSource.Create(connectionString);
         lock (_dataSources)
         {
             _dataSources.Add(dataSource);
         }
 
-        return dataSource;
+        return (dataSource, connectionString);
     }
 
     public async ValueTask DisposeAsync()
