@@ -240,6 +240,7 @@ dotnet test --project tests/TransitPulse.Integration.Tests -c Release -- --filte
 
 Acceptance covers the locally deployed API and the next-stop model. Public demo
 hosting follows [ADR-0016](../adr/0016-run-the-public-demo-on-demand-with-archive-replay.md).
+The [v0.6 release notes](../releases/v0.6.md) summarize the model and acceptance results.
 
 ## ADR and risks
 
