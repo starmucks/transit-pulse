@@ -52,6 +52,17 @@ uses the supplied schedule time and current delay. Callers can also supply the
 official forecast's receipt and arrival times. Its receipt must be at or before
 the decision.
 
+The vehicle card requests `GET /api/v1/feeds/hsl/vehicle-eta?vehicleId=<id>`.
+The API reads the latest enriched vehicle snapshot from Redis, builds
+`eta-features-v1` and uses the same inference and forecast store as gRPC.
+It returns the target trip and stop, forecast and expiry times, model version
+and schedule plus delay when available. It returns 404 for an unsupported feed,
+disabled model, unavailable next stop, standing vehicle or position over 30
+seconds old. The current projection includes same-route, same-direction nearby
+vehicles and source speed and delay. Historical motion and external context
+features are omitted on this path. Official forecasts remain available in the
+Helsinki archive replay.
+
 `GET /api/v1/eta/quality?asOf=<UTC timestamp>` reports the preceding hour of decisions,
 grouped by feed and model version. The default cutoff is now. It returns prediction
 and match counts, model MAE and paired MAEs for the schedule and official baselines.

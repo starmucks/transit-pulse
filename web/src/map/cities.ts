@@ -15,6 +15,7 @@ export type CityFeed = {
 }
 
 const MAP_CREDIT = 'map © OpenFreeMap · © OpenStreetMap contributors'
+export const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
 
 /** Canonical demo cities — feed ids match API / Processor (`hsl`, `entur-sky`, `mbta`). */
 export const CITIES: readonly CityFeed[] = [

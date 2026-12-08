@@ -16,6 +16,9 @@ public interface IVehicleGeoStore
 /// </summary>
 public sealed class VehicleGeoStore : IVehicleGeoStore
 {
+    /// <summary>Model input snapshot written with the visible attributes of the same position.</summary>
+    public const string EtaSnapshotField = "eta_snapshot";
+
     /// <summary>Default hash TTL when the caller does not pass one.</summary>
     public static readonly TimeSpan DefaultAttributeTtl = TimeSpan.FromSeconds(120);
 
@@ -111,6 +114,9 @@ public sealed class VehicleGeoStore : IVehicleGeoStore
                         "ingested_at",
                         position.IngestedAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) ?? ""),
                     new HashEntry("redis_written_at", writtenAt),
+                    new HashEntry(EtaSnapshotField, position.FeedId == "hsl" && enriched.Schedule is not null
+                        ? (RedisValue)EnrichedPositionMessage.Value(enriched)
+                        : RedisValue.EmptyString),
                 ]));
             pending.Add(batch.KeyExpireAsync(attrKey, _attributeTtl));
         }

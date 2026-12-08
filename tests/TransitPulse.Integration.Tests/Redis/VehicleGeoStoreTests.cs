@@ -1,5 +1,13 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using StackExchange.Redis;
+using TransitPulse.Api.Eta;
 using TransitPulse.Domain;
+using TransitPulse.Infrastructure.Eta;
 using TransitPulse.Infrastructure.Redis;
 
 namespace TransitPulse.Integration.Tests.Redis;
@@ -17,6 +25,52 @@ public sealed class VehicleGeoStoreTests(RedisFixture redis) : IClassFixture<Red
     {
         _connection?.Dispose();
         return ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Vehicle_card_reads_live_forecast_and_discards_an_arrived_or_stale_snapshot()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 2, 8, 15, 0, TimeSpan.Zero));
+        var stop = new EnrichedStop("next-stop", 17, 36960, 36960);
+        var position = new EnrichedPosition(
+            new VehiclePosition("hsl", "eta-test/1", "trip", "line", 60.17, 24.94, 8, 90, 15, null,
+                clock.GetUtcNow().AddSeconds(-1)),
+            new ScheduledProgress("trip", "line", 0, new DateOnly(2026, 12, 2), 100, stop), 15);
+        var store = new VehicleGeoStore(_connection!, time: clock);
+        await store.UpsertManyAsync([position], Ct);
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<TimeProvider>(clock);
+        builder.Services.AddSingleton<IConnectionMultiplexer>(_connection!);
+        var records = new PredictionRecorder();
+        builder.Services.AddSingleton<IEtaPredictionStore>(records);
+        EtaPredictionService.AddTo(builder.Services, Path.Combine(AppContext.BaseDirectory, "Fixtures", "Eta"));
+        await using var app = builder.Build();
+        app.MapVehicleEta();
+        await app.StartAsync(Ct);
+        using var http = app.GetTestClient();
+        const string url = "/api/v1/feeds/hsl/vehicle-eta?vehicleId=eta-test%2F1";
+
+        using var response = await http.GetAsync(url, Ct);
+        response.EnsureSuccessStatusCode();
+        using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        var forecast = result.RootElement;
+        Assert.Equal("next-stop", forecast.GetProperty("stopId").GetString());
+        Assert.Equal("eta-test-v1", forecast.GetProperty("modelVersion").GetString());
+        Assert.Equal(clock.GetUtcNow().AddSeconds(17), forecast.GetProperty("predictedArrivalAt").GetDateTimeOffset());
+        Assert.Equal(clock.GetUtcNow().AddSeconds(75), forecast.GetProperty("scheduleAndDelayArrivalAt").GetDateTimeOffset());
+        Assert.Single(records.Predictions);
+
+        await store.UpsertManyAsync([position with { Schedule = position.Schedule! with { NextStop = stop with { IsStanding = true } } }], Ct);
+        using var arrived = await http.GetAsync(url, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, arrived.StatusCode);
+
+        await store.UpsertManyAsync([position], Ct);
+        clock.Advance(TimeSpan.FromSeconds(31));
+        using var stale = await http.GetAsync(url, Ct);
+        Assert.Equal(HttpStatusCode.NotFound, stale.StatusCode);
+        Assert.Single(records.Predictions);
     }
 
     [Fact]
@@ -74,5 +128,19 @@ public sealed class VehicleGeoStoreTests(RedisFixture redis) : IClassFixture<Red
         Assert.NotNull(position);
         Assert.Equal(24.95, position.Value.Longitude, precision: 5);
         Assert.Equal("12", (string?)await db.HashGetAsync(VehicleGeoStore.AttributeKey("hsl", "40/415"), "delay_sec"));
+    }
+
+    private sealed class PredictionRecorder : IEtaPredictionStore
+    {
+        public List<EtaPredictionRecord> Predictions { get; } = [];
+
+        public Task<double> RecordAsync(EtaPredictionRecord prediction, CancellationToken cancellationToken)
+        {
+            Predictions.Add(prediction);
+            return Task.FromResult(prediction.ModelEtaSeconds);
+        }
+
+        public Task<IReadOnlyList<EtaQuality>> ReadQualityAsync(DateTimeOffset asOf, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

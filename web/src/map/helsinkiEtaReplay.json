@@ -1,0 +1,20 @@
+{
+  "vehicleId": "22/1191",
+  "route": "71",
+  "position": {
+    "latitude": 60.201286,
+    "longitude": 24.962703
+  },
+  "stop": {
+    "name": "Paavalinkirkko",
+    "latitude": 60.198195,
+    "longitude": 24.961468
+  },
+  "decisionAt": 1796199300073,
+  "observedAt": 1796199340751,
+  "modelVersion": "eta-lgbm-v1",
+  "modelArrival": 1796199366542,
+  "scheduleAndDelayArrival": 1796199447000,
+  "officialArrival": 1796199310000,
+  "officialReceivedAt": 1796199251213
+}

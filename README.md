@@ -8,6 +8,9 @@ Stage 6 is complete. The internal API serves versioned next-stop arrival predict
 
 ## What works today
 
+- **ETA replay** compares the trained model, HSL Trip Updates and schedule plus delay for one archived vehicle. [Run the replay](web/README.md#helsinki-eta-replay)
+- **Helsinki vehicle cards** request next-stop forecasts from the enabled ETA model. [API development notes](src/TransitPulse.Api/README.md#internal-eta-prediction)
+
 - **Ingestor** (.NET 10, Native AOT) receives eleven HTTP/MQTT feeds: vehicle positions of the three cities, official arrival predictions, service alerts, weather and Digitraffic traffic announcements. Every response is archived as received, in hourly Parquet + zstd files, so normalization can be re-run after a fix. A separate `hsl-stop` MQTT feed archives HSL’s own arrival/departure events as ground truth.
 - Three adapters turn MQTT JSON, incremental SIRI XML and GTFS-Realtime protobuf into one `VehiclePosition` and publish it to the Kafka topic `positions.raw`, keyed by vehicle.
 - **Worker** imports GTFS schedule snapshots into Postgres (versioned partitions) and upserts stop events from `events.stop` into `stop_events`.
@@ -21,8 +24,7 @@ Stage 6 is complete. The internal API serves versioned next-stop arrival predict
 
 ## What it will do
 
-- Arrival predictions from a model trained on collected trip history, compared openly against the operators' own predictions.
-- Plain-language explanations of delays, built only from real data (weather, incidents, service alerts).
+- Stop cards with arrival forecasts, timestamps and sources. [Stage 7 plan](docs/stages/stage-7.md)
 
 ## Data sources
 

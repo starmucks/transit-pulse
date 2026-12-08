@@ -62,6 +62,7 @@ app.MapRealtimeEndpoints();
 app.MapIncidentEndpoints();
 app.MapGrpcService<EtaPredictionService>();
 app.MapEtaQuality();
+app.MapVehicleEta();
 app.MapHub<VehicleMapHub>("/hubs/vehicles");
 
 await app.RunAsync();

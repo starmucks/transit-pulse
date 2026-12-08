@@ -25,7 +25,9 @@
   `VehiclePositionStore` batch-inserts with `ON CONFLICT DO NOTHING` on `(feed_id, vehicle_id, observed_at)`.
   `VehicleGeoStore` keeps the hot map layer: GEO `transitpulse:geo:{feedId}` plus hash `transitpulse:vehicle:{feedId}:{vehicleId}`
   (TTL 120 s). Thinning and write order are ADR-0015. `VehicleViewportReader` GEOSEARCHes a bbox, joins hashes, and
-  drops members without a live hash (SignalR map tick, ADR-0017).
+  drops members without a live hash (SignalR map tick, ADR-0017). For Helsinki the
+  hash also carries the enriched position used by the vehicle ETA endpoint. The
+  viewport reader selects map fields directly, leaving the ETA payload for on-demand reads.
 - **`anomaly_events` stores bunching from `events.anomaly`** (hypertable by `confirmed_at`, PK `(id, confirmed_at)`,
   compress 7 d / retention 90 d). `AnomalyEventStore` uses the same advisory-lock delete+insert window as stop events.
 - **Digitraffic traffic announcements** are archived by the Ingestor as feed `digitraffic-traffic` (raw GeoJSON).

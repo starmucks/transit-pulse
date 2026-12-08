@@ -5,12 +5,15 @@ React + TypeScript + Vite live map (stage 3.6–3.7, 4.3). MapLibre GL JS **v5**
 `TransitPulse.Api` (`/hubs/vehicles`, ADR-0017). Marker colours encode delay; the
 client drops deltas whose `generation` does not match the last `Subscribe`.
 
-Stage 3.7 adds:
+The map includes:
 
 - GTFS stop markers (boarding stops) → click opens a panel of **observed** stop
   events from `GET /api/v1/feeds/{feed}/stops/{id}/events`.
-- Vehicle or route-link click → **route mode**: SignalR `Subscribe` with
-  `routeId`, optional shape polyline, and punctuality from
+- Vehicle click opens the **vehicle card**. For Helsinki, it refreshes the
+  next-stop forecast every five seconds when the API model is enabled. It shows
+  the model version and update time, and reports when a fresh ETA is unavailable.
+- A route link opens **route mode**: SignalR `Subscribe` with `routeId`,
+  optional shape polyline, and punctuality from
   `GET /api/v1/feeds/{feed}/routes/{id}/punctuality`.
 - Loading / empty / error copy in the panels (no silent failure).
 
@@ -29,6 +32,35 @@ and select a row to centre the map on that corridor.
 Stage 3.8: open the app with `?bench=1` to sample source→map latency
 (`observedAt` → browser) on accepted SignalR updates. Method and numbers live in
 `docs/benchmarks.md`.
+
+## Helsinki ETA replay
+
+Open **ETA replay** from the map or add `?replay=eta` to the URL. Select route 71
+on the map to open the vehicle card for Paavalinkirkko. It shows the recorded
+`eta-lgbm-v1` forecast, schedule plus delay and HSL Trip Updates in Helsinki time.
+**Advance to observed arrival** moves the replay clock to the matched Processor
+arrival and reveals the absolute error for each forecast. **Back to forecast**
+returns to the original snapshot.
+
+The replay uses the checked-in [Helsinki holdout fixture](src/map/helsinkiEtaReplay.json).
+Run `npm run dev` from `web/` and open `http://localhost:5173/?replay=eta`.
+The replay needs only Vite and uses the same OpenFreeMap basemap as the live
+view. The fixture contains one matched
+trip. See the [held-out comparison](../docs/stages/stage-6.md#published-helsinki-holdout-results)
+for aggregate model quality.
+
+To reproduce the fixture, use the quality replay JSONL, verified ONNX bundle,
+holdout dataset summary and matching HSL GTFS archive from the
+[ETA workflow](../ml/README.md#replay-the-api-quality-comparison). From the repository root,
+write a new file and compare it with the checked-in fixture.
+
+```powershell
+python ml/build_eta_card_replay.py $qualityReplay $onnxBundle $holdoutSummary $hslGtfs artifacts/helsinki-eta-replay.json
+```
+
+The exporter takes the first case with both baselines, matches its feature
+snapshot to the verified holdout inference output, and checks the GTFS and parity
+fixture hashes.
 
 MapLibre **v6** is not used yet: under Vite its separate ESM worker fails to fetch
 vector tiles (blank map). Stay on `maplibre-gl@5` until a verified `setWorkerUrl`
