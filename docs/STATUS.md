@@ -2,9 +2,10 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Updated:** 2026-12-08 · **Stage 7** · Helsinki vehicle ETA
+**Updated:** 2026-12-09 · **Stage 7** · Map ETA ready for review
 
 ## Сделано
+- **7.3** Stop cards show GTFS schedules and matching Helsinki model forecasts with source times. [Stage 7 plan](stages/stage-7.md#73-stop-card)
 - **7.2** Helsinki vehicle cards request a fresh next-stop prediction from the Stage 6 model. [Stage 7 plan](stages/stage-7.md#72-vehicle-card)
 - **7.1** The map replays a Helsinki vehicle's versioned next-stop forecast and compares it with its observed arrival. [Stage 7 plan](stages/stage-7.md)
 - **Stage 6 complete.** The published Release API matched 120 versioned forecasts with archived arrivals. [Acceptance evidence](stages/stage-6.md#stage-acceptance) · [Release v0.6](https://github.com/starmucks/transit-pulse/releases/tag/v0.6)
@@ -24,7 +25,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Add source-attributed arrivals to the stop card. [Stage 7.3](stages/stage-7.md#73-stop-card)
+1. Review the [Stage 7 map ETA demo](stages/stage-7.md#stage-acceptance).
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы

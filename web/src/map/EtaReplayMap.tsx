@@ -99,6 +99,9 @@ export function EtaReplayMap() {
           <button className="city-switcher-btn" type="button" onClick={() => setArrived(!arrived)}>
             {arrived ? 'Back to forecast' : 'Advance to observed arrival'}
           </button>
+          <a className="city-switcher-btn" href="https://github.com/starmucks/transit-pulse/blob/v0.6/docs/stages/stage-6.md#published-helsinki-holdout-results">
+            Held-out evaluation
+          </a>
         </aside>
       )}
       <footer className="map-attribution">{cityByFeedId('hsl').attribution}</footer>

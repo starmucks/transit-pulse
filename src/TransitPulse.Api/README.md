@@ -9,9 +9,16 @@
   The factory reads that fixed snapshot id (not “active” again). Missing active snapshot is **not** looked up in the
   cache. If the pinned snapshot is dropped mid-read, the factory fails (not stored) and the API returns 404 — never an
   empty catalogue under that key.
-- **Observed stop events (3.4), not ETAs.** `GET …/stops/{stopId}/events` returns recent rows from `stop_events`
+- **Observed stop events (3.4).** `GET …/stops/{stopId}/events` returns recent rows from `stop_events`
   (default last 60 minutes via `TimeProvider`, optional `since` / `limit`). Unknown stop or missing GTFS snapshot →
   404; known stop with nothing in the window → 200 `[]`.
+- **Stop board (7.3).** `GET …/stops/{stopId}/arrivals` returns up to 12 items in the next hour, plus
+  `asOf`. It reads the active GTFS calendar and times for all supported feeds. In Helsinki a fresh,
+  exact next-stop model prediction can replace the matching trip, service date and stop sequence.
+  Model candidates must be within 2 km of the stop. Each item includes its source,
+  source timestamp and model expiry when applicable. A replacement model row carries the matching
+  timetable fallback. A live read or inference failure preserves available timetable rows and sets
+  `liveUnavailable`. A known stop can return an empty board.
 - **Route punctuality.** `GET …/routes/{routeId}/punctuality` reads `punctuality_by_route_day` for one UTC `day`
   (default today). Unknown route → 404; known route with no aggregate row → 200 with zero counts.
 - **Feed punctuality (4.4).** `GET …/feeds/{feedId}/punctuality` sums the same CAGG for the feed/day

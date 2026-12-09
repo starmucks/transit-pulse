@@ -7,8 +7,10 @@ client drops deltas whose `generation` does not match the last `Subscribe`.
 
 The map includes:
 
-- GTFS stop markers (boarding stops) → click opens a panel of **observed** stop
-  events from `GET /api/v1/feeds/{feed}/stops/{id}/events`.
+- GTFS stop markers open a card with upcoming GTFS calls and supported Helsinki
+  next-stop forecasts, labelled by source and update time. The card lists recent
+  observed arrivals and departures in its own section. Both sections refresh while open.
+  When a live forecast expires, its matching timetable entry becomes visible if it is still upcoming.
 - Vehicle click opens the **vehicle card**. For Helsinki, it refreshes the
   next-stop forecast every five seconds when the API model is enabled. It shows
   the model version and update time, and reports when a fresh ETA is unavailable.

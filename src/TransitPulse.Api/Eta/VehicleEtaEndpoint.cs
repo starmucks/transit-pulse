@@ -9,7 +9,7 @@ namespace TransitPulse.Api.Eta;
 internal static class VehicleEtaEndpoint
 {
     private const double NeighborRadiusMetres = 1000;
-    private static readonly TimeSpan _positionMaxAge = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan PositionMaxAge = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan _neighborMaxAge = TimeSpan.FromSeconds(120);
     private static readonly TimeZoneInfo _helsinki = TimeZoneInfo.FindSystemTimeZoneById("Europe/Helsinki");
 
@@ -29,7 +29,7 @@ internal static class VehicleEtaEndpoint
 
         var db = redis.GetDatabase();
         var snapshot = await ReadSnapshotAsync(db, feedId, vehicleId, ct);
-        if (snapshot is null || !IsAvailable(snapshot.Position, time.GetUtcNow(), _positionMaxAge)
+        if (snapshot is null || !IsAvailable(snapshot.Position, time.GetUtcNow(), PositionMaxAge)
             || snapshot.Schedule is not { NextStop: { IsStanding: false }, AlongRouteMetres: not null })
         {
             return TypedResults.NotFound();
@@ -66,7 +66,7 @@ internal static class VehicleEtaEndpoint
             target.StopId,
             target.StopSequence,
             DecisionAt = decision,
-            ValidUntil = current.Position.ObservedAt + _positionMaxAge,
+            ValidUntil = current.Position.ObservedAt + PositionMaxAge,
             reply.ModelVersion,
             PredictedArrivalAt = reply.PredictedArrivalAt.ToDateTimeOffset(),
             ScheduleAndDelayArrivalAt = scheduleAndDelay,
@@ -77,7 +77,7 @@ internal static class VehicleEtaEndpoint
         EnrichedPosition snapshot, IEnumerable<EnrichedPosition> neighbors, DateTimeOffset decision)
     {
         var position = snapshot.Position;
-        if (!IsAvailable(position, decision, _positionMaxAge)
+        if (!IsAvailable(position, decision, PositionMaxAge)
             || snapshot.Schedule is not { NextStop: { IsStanding: false } stop, AlongRouteMetres: { } along } progress)
         {
             return null;
@@ -145,7 +145,7 @@ internal static class VehicleEtaEndpoint
         }
     }
 
-    private static bool IsAvailable(VehiclePosition position, DateTimeOffset asOf, TimeSpan maxAge) =>
+    internal static bool IsAvailable(VehiclePosition position, DateTimeOffset asOf, TimeSpan maxAge) =>
         position.ObservedAt <= asOf && position.ObservedAt >= asOf - maxAge
         && (position.IngestedAt is null || position.IngestedAt <= asOf);
 
@@ -155,7 +155,7 @@ internal static class VehicleEtaEndpoint
         return sorted.Length == 0 ? null : (sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2;
     }
 
-    private static async Task<EnrichedPosition?> ReadSnapshotAsync(IDatabase db, string feedId, string vehicleId, CancellationToken ct)
+    internal static async Task<EnrichedPosition?> ReadSnapshotAsync(IDatabase db, string feedId, string vehicleId, CancellationToken ct)
     {
         var value = await db.HashGetAsync(VehicleGeoStore.AttributeKey(feedId, vehicleId), VehicleGeoStore.EtaSnapshotField)
             .WaitAsync(ct);

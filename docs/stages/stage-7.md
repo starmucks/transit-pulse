@@ -51,10 +51,21 @@ The checked-in replay remains the three-way comparison with the official ETA.
 - Check empty and stale data, a mismatch between the stop and target occurrence,
   and a replay clock before a forecast was received.
 
+The stop board shows up to 12 upcoming calls from the active GTFS timetable.
+In Helsinki a model prediction can replace the matching trip, service date and
+stop sequence when the vehicle's next stop is the selected stop. The decision
+uses the receipt clock, a 30-second position age limit and a 2 km search radius.
+The card refreshes observed events alongside the board. It switches an expired
+model row back to its matching timetable entry while that entry is still upcoming.
+The API keeps the timetable available during live forecast failures.
+
+The official forecasts collected in the raw archive remain available for the
+replay comparison. The live board currently has GTFS and Transit Pulse sources.
+
 ## Stage acceptance
 
 - [x] A vehicle card can show forecasts during replay and reveal the matched
   observation and absolute errors at its recorded time.
-- [ ] Regular vehicle and stop cards label each forecast source and timestamp
+- [x] Regular vehicle and stop cards label each forecast source and timestamp
   and handle missing or stale data.
-- [ ] The demo links to the held-out evaluation alongside the single trip.
+- [x] The demo links to the held-out evaluation alongside the single trip.

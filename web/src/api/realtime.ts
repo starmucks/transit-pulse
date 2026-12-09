@@ -4,6 +4,27 @@ import { DEFAULT_FEED_ID } from '../map/cities'
 
 const DEFAULT_FEED = DEFAULT_FEED_ID
 
+export type StopArrival = {
+  tripId: string
+  serviceDate: string
+  stopSequence: number
+  routeId: string
+  routeLabel: string
+  arrivalAt: string
+  source: 'transitPulse' | 'schedule'
+  updatedAt: string
+  validUntil: string | null
+  modelVersion: string | null
+  scheduleFallback: { arrivalAt: string; updatedAt: string } | null
+}
+
+/** Upcoming timetable and model arrivals for the selected stop. */
+export function fetchStopArrivals(stopId: string, feedId: string, signal?: AbortSignal) {
+  return fetchJson<{ asOf: string; liveUnavailable: boolean; arrivals: StopArrival[] }>(
+    `/api/v1/feeds/${encodeURIComponent(feedId)}/stops/${encodeURIComponent(stopId)}/arrivals`, signal,
+  )
+}
+
 type VehicleEta = {
   tripId: string
   stopId: string
