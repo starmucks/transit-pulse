@@ -12,6 +12,13 @@ public static class ScheduleDeviation
     public static int InSeconds(
         DateOnly serviceDate, int scheduledSeconds, DateTimeOffset actual, TimeZoneInfo timeZone)
     {
+        var scheduled = ScheduledAt(serviceDate, scheduledSeconds, timeZone);
+        return checked((int)Math.Round((actual - scheduled).TotalSeconds, MidpointRounding.AwayFromZero));
+    }
+
+    /// <summary>Converts a GTFS service-day time to its scheduled UTC instant.</summary>
+    public static DateTimeOffset ScheduledAt(DateOnly serviceDate, int scheduledSeconds, TimeZoneInfo timeZone)
+    {
         ArgumentNullException.ThrowIfNull(timeZone);
         ArgumentOutOfRangeException.ThrowIfNegative(scheduledSeconds);
 
@@ -19,7 +26,6 @@ public static class ScheduleDeviation
         // transition day that distinction keeps the time line continuous and avoids ambiguous or nonexistent wall times.
         var localNoon = DateTime.SpecifyKind(serviceDate.ToDateTime(new TimeOnly(12, 0)), DateTimeKind.Unspecified);
         var serviceDayStart = TimeZoneInfo.ConvertTimeToUtc(localNoon, timeZone).AddHours(-12);
-        var scheduled = serviceDayStart.AddSeconds(scheduledSeconds);
-        return checked((int)Math.Round((actual.UtcDateTime - scheduled).TotalSeconds, MidpointRounding.AwayFromZero));
+        return serviceDayStart.AddSeconds(scheduledSeconds);
     }
 }

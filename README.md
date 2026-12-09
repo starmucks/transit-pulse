@@ -8,6 +8,10 @@ Stage 6 is complete. The internal API serves versioned next-stop arrival predict
 
 ## What works today
 
+- **ETA replay** compares the trained model, HSL Trip Updates and schedule plus delay for one archived vehicle. [Run the replay](web/README.md#helsinki-eta-replay)
+- **Helsinki vehicle cards** request next-stop forecasts from the enabled ETA model. [API development notes](src/TransitPulse.Api/README.md#internal-eta-prediction)
+- **Stop cards** list GTFS timetable calls and matching Helsinki model forecasts with source timestamps. Recent observed events appear separately. [Map documentation](web/README.md)
+
 - **Ingestor** (.NET 10, Native AOT) receives eleven HTTP/MQTT feeds: vehicle positions of the three cities, official arrival predictions, service alerts, weather and Digitraffic traffic announcements. Every response is archived as received, in hourly Parquet + zstd files, so normalization can be re-run after a fix. A separate `hsl-stop` MQTT feed archives HSL’s own arrival/departure events as ground truth.
 - Three adapters turn MQTT JSON, incremental SIRI XML and GTFS-Realtime protobuf into one `VehiclePosition` and publish it to the Kafka topic `positions.raw`, keyed by vehicle.
 - **Worker** imports GTFS schedule snapshots into Postgres (versioned partitions) and upserts stop events from `events.stop` into `stop_events`.
@@ -18,11 +22,6 @@ Stage 6 is complete. The internal API serves versioned next-stop arrival predict
 - **Incidents and alerts**: open **Incidents** on the map to locate affected corridors, see their delay and check confirmation status. Configure a Telegram bot token for local subscriptions and delivery. A PostgreSQL outbox and Redis deduplication prevent a redelivered alert from sending a second notification. [Local Worker setup](src/TransitPulse.Worker/README.md) · [Stage 5 notes](docs/releases/v0.5.md)
 
 ![Live Helsinki map](docs/images/live-map-helsinki.png)
-
-## What it will do
-
-- Arrival predictions from a model trained on collected trip history, compared openly against the operators' own predictions.
-- Plain-language explanations of delays, built only from real data (weather, incidents, service alerts).
 
 ## Data sources
 

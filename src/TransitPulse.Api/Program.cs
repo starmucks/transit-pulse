@@ -31,6 +31,7 @@ builder.Services.AddHealthChecks();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IGtfsCatalogueReader, GtfsCatalogueReader>();
 builder.Services.AddSingleton<GtfsCatalogueCache>();
+builder.Services.AddSingleton<StopScheduleReader>();
 builder.Services.AddSingleton<IStopEventReader, StopEventReader>();
 builder.Services.AddSingleton<IPunctualityReader, PunctualityReader>();
 builder.Services.AddSingleton<IIncidentReader, IncidentReader>();
@@ -62,6 +63,8 @@ app.MapRealtimeEndpoints();
 app.MapIncidentEndpoints();
 app.MapGrpcService<EtaPredictionService>();
 app.MapEtaQuality();
+app.MapVehicleEta();
+app.MapStopArrivals();
 app.MapHub<VehicleMapHub>("/hubs/vehicles");
 
 await app.RunAsync();

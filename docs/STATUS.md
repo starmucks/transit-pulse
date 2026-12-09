@@ -2,9 +2,12 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Обновлено:** 2026-12-07 · **Этап 6 закрыт** · далее планирование этапа 7
+**Updated:** 2026-12-09 · **Stage 7** · Map ETA ready for review
 
 ## Сделано
+- **7.3** Stop cards show GTFS schedules and matching Helsinki model forecasts with source times. [Stage 7 plan](stages/stage-7.md#73-stop-card)
+- **7.2** Helsinki vehicle cards request a fresh next-stop prediction from the Stage 6 model. [Stage 7 plan](stages/stage-7.md#72-vehicle-card)
+- **7.1** The map replays a Helsinki vehicle's versioned next-stop forecast and compares it with its observed arrival. [Stage 7 plan](stages/stage-7.md)
 - **Stage 6 complete.** The published Release API matched 120 versioned forecasts with archived arrivals. [Acceptance evidence](stages/stage-6.md#stage-acceptance) · [Release v0.6](https://github.com/starmucks/transit-pulse/releases/tag/v0.6)
 - **6.7** API serves versioned ETA over internal gRPC with ONNX inference. [Stage 6 plan](stages/stage-6.md)
 - **6.6** Verified the versioned ONNX ETA model in Python and .NET on 12,631 shared fixtures. [Stage 6 plan](stages/stage-6.md)
@@ -22,7 +25,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Plan [stage 7](../PROJECT_BRIEF.md#этап-7-llm-слой-неделя-78), starting with the assistant's data tools and grounded answers.
+1. Review the [Stage 7 map ETA demo](stages/stage-7.md#stage-acceptance).
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы

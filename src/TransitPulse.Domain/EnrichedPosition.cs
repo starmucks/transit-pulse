@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TransitPulse.Domain;
 
 /// <summary>A scheduled stop referenced by an enriched position.</summary>
@@ -5,8 +7,10 @@ namespace TransitPulse.Domain;
 /// <param name="StopSequence">GTFS <c>stop_sequence</c>.</param>
 /// <param name="ArrivalSeconds">Scheduled arrival after the start of the service day; may exceed 86400.</param>
 /// <param name="DepartureSeconds">Scheduled departure after the start of the service day; may exceed 86400.</param>
+/// <param name="IsStanding">Whether the detector has placed a standing vehicle at this stop.</param>
 public sealed record EnrichedStop(
-    string StopId, int StopSequence, int? ArrivalSeconds, int? DepartureSeconds);
+    string StopId, int StopSequence, int? ArrivalSeconds, int? DepartureSeconds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsStanding = false);
 
 /// <summary>Where a position lies on the scheduled GTFS trip the source descriptor resolved to.</summary>
 /// <param name="TripId">GTFS <c>trip_id</c>.</param>

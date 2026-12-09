@@ -109,6 +109,10 @@ public sealed class GtfsImporter(NpgsqlDataSource dataSource, TimeSpan? cleanupR
             return (GtfsImportOutcome.Rejected, null, report with { Problems = [.. report.Problems, duplicate] });
         }
 
+        // Build while detached so an index build on a large snapshot does not hold a lock on the parent.
+        await ExecuteAsync(connection, string.Create(CultureInfo.InvariantCulture,
+            $"CREATE INDEX ON gtfs.stop_times_{id} (snapshot_id, stop_id, arrival_sec) WHERE arrival_sec IS NOT NULL"),
+            cancellationToken);
         await AttachAsync(connection, id, cancellationToken);
         await ActivateAsync(connection, feedId, id, cancellationToken);
         await transaction.CommitAsync(cancellationToken);

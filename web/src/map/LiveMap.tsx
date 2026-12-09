@@ -17,13 +17,13 @@ import { CityPunctualityPanel } from '../panels/CityPunctualityPanel'
 import { IncidentPanel } from '../panels/IncidentPanel'
 import { RoutePanel } from '../panels/RoutePanel'
 import { StopPanel } from '../panels/StopPanel'
-import { CITIES, cityByFeedId, DEFAULT_FEED_ID } from './cities'
+import { VehiclePanel } from '../panels/VehiclePanel'
+import { CITIES, cityByFeedId, DEFAULT_FEED_ID, MAP_STYLE_URL } from './cities'
 import { shapesToGeoJson } from './shapesToGeoJson'
 import { stopsToGeoJson } from './stopsToGeoJson'
 import type { GeoBoundingBox, MapVehicle } from './types'
 import { useVehicleHub } from './useVehicleHub'
 
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty'
 const VEHICLE_SOURCE_ID = 'vehicles'
 const CIRCLE_LAYER_ID = 'vehicles-circle'
 const LABEL_LAYER_ID = 'vehicles-label'
@@ -49,6 +49,7 @@ type LiveMapProps = {
 type Selection =
   | { kind: 'stop'; stop: StopDto }
   | { kind: 'route'; routeId: string }
+  | { kind: 'vehicle'; vehicleId: string }
   | { kind: 'incidents'; incidentKey?: string }
 
 type VehicleFeatureCollection = {
@@ -68,7 +69,7 @@ type VehicleFeatureCollection = {
 
 /**
  * Full-bleed live map: city switcher, viewport-following SignalR subscription,
- * stop click → arrivals panel, vehicle/route click → route mode with punctuality.
+ * stop click → arrivals panel, vehicle click → vehicle forecast and route link.
  */
 export function LiveMap({
   feedId = DEFAULT_FEED_ID,
@@ -90,6 +91,7 @@ export function LiveMap({
     routeId,
     onAcceptedDelta: noteSample,
   })
+  const selectedVehicle = selection?.kind === 'vehicle' ? vehicles.get(selection.vehicleId) : undefined
 
   const stopsQuery = useQuery({
     queryKey: ['stops', city.feedId],
@@ -212,12 +214,10 @@ export function LiveMap({
       }
 
       const vehicleHit = event.features?.find((feature) => feature.layer?.id === CIRCLE_LAYER_ID)
-      if (vehicleHit) {
-        const nextRouteId = vehicleHit.properties?.routeId
-        if (typeof nextRouteId === 'string' && nextRouteId.length > 0) {
-          openRoute(nextRouteId)
-          return
-        }
+      const vehicleId = vehicleHit?.properties?.vehicleId
+      if (typeof vehicleId === 'string') {
+        setSelection({ kind: 'vehicle', vehicleId })
+        return
       }
 
       const stopHit = event.features?.find((feature) => feature.layer?.id === STOP_LAYER_ID)
@@ -234,7 +234,7 @@ export function LiveMap({
 
       setSelection(null)
     },
-    [openRoute, stopById],
+    [stopById],
   )
 
   const tagline =
@@ -249,7 +249,7 @@ export function LiveMap({
       <Map
         ref={mapRef}
         initialViewState={city.center}
-        mapStyle={STYLE_URL}
+        mapStyle={MAP_STYLE_URL}
         attributionControl={false}
         interactiveLayerIds={[CIRCLE_LAYER_ID, STOP_LAYER_ID, INCIDENT_LAYER_ID]}
         onLoad={onLoad}
@@ -368,6 +368,7 @@ export function LiveMap({
           >
             Incidents
           </button>
+          <a className="city-switcher-btn" href="?replay=eta">ETA replay</a>
         </div>
         <p className="tagline">{tagline}</p>
         <p className={`status status-${status}`} aria-live="polite">
@@ -393,6 +394,11 @@ export function LiveMap({
         />
       ) : null}
 
+      {selectedVehicle ? (
+        <VehiclePanel feedId={city.feedId} vehicle={selectedVehicle} stops={stopById}
+          onClose={() => setSelection(null)} onOpenRoute={openRoute} />
+      ) : null}
+
       {selection?.kind === 'incidents' ? (
         <IncidentPanel
           ref={incidentPanelRef}
@@ -406,7 +412,8 @@ export function LiveMap({
         />
       ) : null}
 
-      {selection === null ? <CityPunctualityPanel feedId={city.feedId} /> : null}
+      {selection === null || (selection.kind === 'vehicle' && !selectedVehicle)
+        ? <CityPunctualityPanel feedId={city.feedId} /> : null}
 
       <aside className="map-legend" aria-label="Vehicle delay colours and incident markers">
         <p className="map-legend-title">Delay</p>

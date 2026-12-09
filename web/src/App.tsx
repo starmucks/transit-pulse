@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { DEFAULT_FEED_ID, feedIdFromSearch } from './map/cities'
+import { EtaReplayMap } from './map/EtaReplayMap'
 import { LiveMap } from './map/LiveMap'
 
 const queryClient = new QueryClient({
@@ -39,7 +40,9 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <LiveMap feedId={feedId} onFeedChange={onFeedChange} />
+      {new URLSearchParams(window.location.search).get('replay') === 'eta'
+        ? <EtaReplayMap />
+        : <LiveMap feedId={feedId} onFeedChange={onFeedChange} />}
     </QueryClientProvider>
   )
 }

@@ -173,7 +173,7 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
             trip.DirectionId,
             trip.ServiceDate,
             route.Status == RouteMatchStatus.OnRoute ? route.AlongMetres : null,
-            route.Status == RouteMatchStatus.OnRoute ? NextStop(vehicle.Stops.NextStop, trip.Timetable) : null);
+            route.Status == RouteMatchStatus.OnRoute ? NextStop(vehicle.Stops, trip.Timetable) : null);
         var enriched = new EnrichedPosition(position, progress, position.DelaySec ?? vehicle.ObservedDelaySec);
         return new ProcessedMessage(MessageVerdict.Accepted, resolution, route, enriched, delay, trip);
     }
@@ -195,16 +195,16 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
             : new DelayCheck(DelayCheckResult.NoSourceDelay, calculated);
     }
 
-    private static EnrichedStop? NextStop(StopCall? stop, StopTimetable? timetable)
+    private static EnrichedStop? NextStop(StopDetector detector, StopTimetable? timetable)
     {
-        if (stop is not { } next)
+        if (detector.NextStop is not { } next)
         {
             return null;
         }
 
         var times = default(ScheduledStopTime);
         timetable?.TryFind(next.Sequence, out times);
-        return new EnrichedStop(next.StopId, next.Sequence, times.ArrivalSeconds, times.DepartureSeconds);
+        return new EnrichedStop(next.StopId, next.Sequence, times.ArrivalSeconds, times.DepartureSeconds, detector.IsStandingAtNextStop);
     }
 
     private static bool TryParse(ReadOnlySpan<byte> value, out VehiclePosition position)

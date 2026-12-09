@@ -22,7 +22,9 @@ public sealed class PositionSinkTests :
     IClassFixture<RedisFixture>,
     IAsyncLifetime
 {
-    private static readonly DateTimeOffset _t0 = new(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
+    // Keep the entire fixture within the hypertable's retention window as the calendar advances.
+    private static readonly DateTimeOffset _t0 = DateTimeOffset.UtcNow.AddMinutes(-1);
+    private static readonly DateOnly _serviceDate = DateOnly.FromDateTime(_t0.UtcDateTime);
 
     private readonly RedpandaFixture _redpanda;
     private readonly PostgresFixture _postgres;
@@ -185,7 +187,7 @@ public sealed class PositionSinkTests :
                     second,
                     null,
                     _t0.AddSeconds(second)),
-                new ScheduledProgress("1009_trip", "1009", 0, new DateOnly(2026, 11, 23), second * 10.0, null),
+                new ScheduledProgress("1009_trip", "1009", 0, _serviceDate, second * 10.0, null),
                 second);
         }
     }

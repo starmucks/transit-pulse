@@ -9,6 +9,9 @@
 - **The schedule read (`RunsOfDays`) changes only with a measurement on a real snapshot.** `MATERIALIZED` keeps its plan
   from flipping after `ANALYZE` (a 30 s timeout was measured); on the test slice every plan is instant, so tests cannot
   catch a slow one (`docs/benchmarks.md`, "Trip lookup").
+- **The stop board** reads upcoming GTFS calls through the partial stop/arrival-time index.
+  The importer builds it on the detached snapshot before attaching. The read applies service
+  calendar exceptions, GTFS service-day offsets and matching observed arrivals.
 - **`stop_events` is a Timescale hypertable** (partitioned by `at`, primary key `(id, at)`). Timescale forbids
   `UNIQUE (id)` without the time column, so `StopEventStore` takes `pg_advisory_xact_lock(hashtextextended(id))`,
   deletes any prior row for that id in a ±2 day window, then inserts. Kafka `events.stop` retention is 24 h, so
@@ -25,7 +28,9 @@
   `VehiclePositionStore` batch-inserts with `ON CONFLICT DO NOTHING` on `(feed_id, vehicle_id, observed_at)`.
   `VehicleGeoStore` keeps the hot map layer: GEO `transitpulse:geo:{feedId}` plus hash `transitpulse:vehicle:{feedId}:{vehicleId}`
   (TTL 120 s). Thinning and write order are ADR-0015. `VehicleViewportReader` GEOSEARCHes a bbox, joins hashes, and
-  drops members without a live hash (SignalR map tick, ADR-0017).
+  drops members without a live hash (SignalR map tick, ADR-0017). For Helsinki the
+  hash also carries the enriched position used by the vehicle ETA endpoint. The
+  viewport reader selects map fields directly, leaving the ETA payload for on-demand reads.
 - **`anomaly_events` stores bunching from `events.anomaly`** (hypertable by `confirmed_at`, PK `(id, confirmed_at)`,
   compress 7 d / retention 90 d). `AnomalyEventStore` uses the same advisory-lock delete+insert window as stop events.
 - **Digitraffic traffic announcements** are archived by the Ingestor as feed `digitraffic-traffic` (raw GeoJSON).

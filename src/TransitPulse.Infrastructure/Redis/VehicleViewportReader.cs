@@ -9,6 +9,8 @@ public sealed class VehicleViewportReader(IConnectionMultiplexer connection) : I
     // Approximate metres per degree; good enough to size a BYBOX query for demo viewports.
     private const double MetersPerDegreeLat = 110_540d;
     private const double MetersPerDegreeLonAtEquator = 111_320d;
+    private static readonly RedisValue[] _mapFields =
+        ["lon", "lat", "route_id", "trip_id", "bearing", "delay_sec", "observed_at", "ingested_at", "redis_written_at"];
 
     private readonly IDatabase _database = connection.GetDatabase();
 
@@ -49,12 +51,12 @@ public sealed class VehicleViewportReader(IConnectionMultiplexer connection) : I
         // One pipeline round-trip for all attribute hashes — sequential HashGetAll dominated Redis→send (C3).
         cancellationToken.ThrowIfCancellationRequested();
         var batch = _database.CreateBatch();
-        var pending = new (GeoRadiusResult Hit, string VehicleId, Task<HashEntry[]> Hash)[hits.Length];
+        var pending = new (GeoRadiusResult Hit, string VehicleId, Task<RedisValue[]> Hash)[hits.Length];
         for (var i = 0; i < hits.Length; i++)
         {
             var hit = hits[i];
             var vehicleId = (string)hit.Member!;
-            pending[i] = (hit, vehicleId, batch.HashGetAllAsync(VehicleGeoStore.AttributeKey(feedId, vehicleId)));
+            pending[i] = (hit, vehicleId, batch.HashGetAsync(VehicleGeoStore.AttributeKey(feedId, vehicleId), _mapFields));
         }
 
         batch.Execute();
@@ -64,12 +66,6 @@ public sealed class VehicleViewportReader(IConnectionMultiplexer connection) : I
         foreach (var (hit, vehicleId, hashTask) in pending)
         {
             var hash = await hashTask;
-            if (hash.Length == 0)
-            {
-                // GEO member outlived the TTL hash — treat as departed (ADR-0015).
-                continue;
-            }
-
             var attrs = ToDictionary(hash);
             if (routeId is not null
                 && !string.Equals(Optional(attrs, "route_id"), routeId, StringComparison.Ordinal))
@@ -139,12 +135,15 @@ public sealed class VehicleViewportReader(IConnectionMultiplexer connection) : I
         return true;
     }
 
-    private static Dictionary<string, string> ToDictionary(HashEntry[] hash)
+    private static Dictionary<string, string> ToDictionary(RedisValue[] hash)
     {
         var map = new Dictionary<string, string>(hash.Length, StringComparer.Ordinal);
-        foreach (var entry in hash)
+        for (var index = 0; index < hash.Length; index++)
         {
-            map[(string)entry.Name!] = entry.Value.HasValue ? (string)entry.Value! : "";
+            if (hash[index].HasValue)
+            {
+                map[(string)_mapFields[index]!] = (string)hash[index]!;
+            }
         }
 
         return map;

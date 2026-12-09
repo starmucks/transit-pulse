@@ -29,6 +29,8 @@
 - **`positions.enriched` keeps the normalized source position intact.** Its top-level delay prefers the source value and
   otherwise carries the last delay observed from an actual arrival. This preserves HSL `dl` for comparison and gives MBTA
   a delay after its first observed arrival without changing the common `positions.raw` contract.
+  Scheduled progress also marks whether the detector has placed a standing vehicle at the current stop. The vehicle
+  ETA endpoint can then suppress that stop's forecast until the vehicle departs.
 - **GTFS time belongs to a service day, not a calendar timestamp.** Convert it from local noon minus twelve hours, as the
   GTFS Time type specifies; hours may exceed 24 and daylight-saving transition days do not start at local midnight.
 - **Stop geometry and stop times have different sharing.** Trips through the same stops on the same shape share one

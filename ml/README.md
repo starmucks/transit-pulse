@@ -174,3 +174,6 @@ $env:ETA_QUALITY_REPLAY_BUNDLE = (Resolve-Path 'artifacts/eta-onnx').Path
 $env:ETA_QUALITY_REPLAY_REPORT = Join-Path $PWD 'artifacts/eta-quality-report.json'
 dotnet test --project tests/TransitPulse.Integration.Tests -c Release -- --filter-class '*EtaQualityReplayTests'
 ```
+
+The [map replay](../web/README.md#helsinki-eta-replay) uses a single matching
+case from these exports to show the recorded forecast and subsequent arrival.

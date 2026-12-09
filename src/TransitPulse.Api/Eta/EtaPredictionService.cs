@@ -13,6 +13,7 @@ internal sealed class EtaPredictionService(IEtaPredictionStore store, OnnxEtaMod
     {
         services.AddGrpc(options => options.MaxReceiveMessageSize = 8 * 1024);
         services.TryAddSingleton<IEtaPredictionStore, EtaPredictionStore>();
+        services.TryAddSingleton<EtaPredictionService>();
         if (!string.IsNullOrWhiteSpace(bundleDirectory))
         {
             services.AddSingleton(_ => OnnxEtaModel.Load(bundleDirectory));
@@ -21,7 +22,12 @@ internal sealed class EtaPredictionService(IEtaPredictionStore store, OnnxEtaMod
         return services;
     }
 
-    public override async Task<ArrivalPredictionReply> Predict(ArrivalPredictionRequest request, ServerCallContext context)
+    internal bool IsConfigured => model?.SchemaVersion == "eta-features-v1";
+
+    public override Task<ArrivalPredictionReply> Predict(ArrivalPredictionRequest request, ServerCallContext context) =>
+        PredictAsync(request, context.CancellationToken);
+
+    internal async Task<ArrivalPredictionReply> PredictAsync(ArrivalPredictionRequest request, CancellationToken cancellationToken)
     {
         if (model is null)
         {
@@ -94,7 +100,7 @@ internal sealed class EtaPredictionService(IEtaPredictionStore store, OnnxEtaMod
             throw Error(StatusCode.InvalidArgument, "Position observation is after decision time.");
         }
 
-        context.CancellationToken.ThrowIfCancellationRequested();
+        cancellationToken.ThrowIfCancellationRequested();
         var eta = model.Predict(features, count: 1)[0];
         double? schedule = request.Features.TryGetValue("scheduled_arrival_in_s", out var scheduled)
             && request.Features.TryGetValue("current_delay_s", out var delay) ? scheduled + delay : null;
@@ -109,7 +115,7 @@ internal sealed class EtaPredictionService(IEtaPredictionStore store, OnnxEtaMod
             var arrivalId = VehicleStopEvent.EventId(
                 target.FeedId, target.VehicleId, target.TripId, serviceDate, target.StopSequence, StopEventKind.Arrival);
             eta = await store.RecordAsync(new EtaPredictionRecord(decision, arrivalId, target.StopId, target.FeedId,
-                model.Version, eta, schedule, officialEta, officialReceived), context.CancellationToken);
+                model.Version, eta, schedule, officialEta, officialReceived), cancellationToken);
             return new ArrivalPredictionReply
             {
                 ModelVersion = model.Version,
