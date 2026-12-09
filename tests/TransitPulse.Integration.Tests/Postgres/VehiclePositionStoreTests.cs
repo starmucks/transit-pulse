@@ -6,6 +6,8 @@ namespace TransitPulse.Integration.Tests.Postgres;
 
 public sealed class VehiclePositionStoreTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
+    // The test database runs the production retention policy.
+    private static readonly DateTimeOffset _t0 = DateTimeOffset.UtcNow.AddMinutes(-1);
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -14,7 +16,7 @@ public sealed class VehiclePositionStoreTests(PostgresFixture postgres) : IClass
         var database = await postgres.CreateDatabaseAsync();
         await SchemaMigrator.MigrateAsync(database, Ct);
         var store = new VehiclePositionStore(database);
-        var first = Enriched("40/415", new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero), 60.17, 24.94);
+        var first = Enriched("40/415", _t0, 60.17, 24.94);
         var repeat = Enriched("40/415", first.Position.ObservedAt, 60.18, 24.95);
 
         Assert.Equal(1, await store.InsertManyAsync([first], Ct));
@@ -29,11 +31,10 @@ public sealed class VehiclePositionStoreTests(PostgresFixture postgres) : IClass
         var database = await postgres.CreateDatabaseAsync();
         await SchemaMigrator.MigrateAsync(database, Ct);
         var store = new VehiclePositionStore(database);
-        var t0 = new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
         var batch = new[]
         {
-            Enriched("40/415", t0, 60.17, 24.94),
-            Enriched("40/415", t0.AddSeconds(10), 60.171, 24.941),
+            Enriched("40/415", _t0, 60.17, 24.94),
+            Enriched("40/415", _t0.AddSeconds(10), 60.171, 24.941),
         };
 
         Assert.Equal(2, await store.InsertManyAsync(batch, Ct));
@@ -54,7 +55,7 @@ public sealed class VehiclePositionStoreTests(PostgresFixture postgres) : IClass
                 45,
                 null,
                 at),
-            new ScheduledProgress("1009_trip", "1009", 0, new DateOnly(2026, 11, 23), 1250.5, null),
+            new ScheduledProgress("1009_trip", "1009", 0, DateOnly.FromDateTime(at.UtcDateTime), 1250.5, null),
             45);
 
     private static async Task<int> CountAsync(Npgsql.NpgsqlDataSource database, string feedId, string vehicleId)
