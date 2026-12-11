@@ -106,3 +106,15 @@ Short notes per stage or week: what was done, what was learned about the system,
 - Added the map layer and operator panel. A replay of archived Helsinki observations produced an unconfirmed incident affecting routes `1025` and `1030`, and the Chrome check opened it from its marker. See the [stage checklist](stages/stage-5.md) for the window and the schedule fallback used in the replay.
 - The archived replay exposed overlap between the detector window and its historical baseline. The fix in [PR #135](https://github.com/starmucks/transit-pulse/pull/135) gives the baseline an exclusive cutoff before the current window.
 - Acceptance passed. [Release v0.5](https://github.com/starmucks/transit-pulse/releases/tag/v0.5) · [Release notes](releases/v0.5.md)
+
+## Stage 7 — Arrival predictions on the map (2026-12-09)
+
+- Added versioned Helsinki next-stop forecasts to vehicle cards and matched
+  stop timetable calls. A stop call falls back to its schedule when the
+  matching estimate expires and the call is still upcoming.
+- Added a map replay for route 71 at Paavalinkirkko. It shows the three
+  forecasts at the decision time and reveals their errors at the recorded
+  arrival. The comparison links to the separate holdout results.
+- Replaced fixed integration-test dates with recent timestamps after aged
+  examples fell outside TimescaleDB's retention window.
+  [Acceptance](stages/stage-7.md#stage-acceptance) · [Release notes](releases/v0.7.md)
