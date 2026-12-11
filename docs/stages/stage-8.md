@@ -31,6 +31,7 @@ position message needs trace context to connect its downstream spans.
   consumer lag and resource graphs from runs on the same recorded input.
 - [x] Profile Redis, Timescale and Kafka commits in the Worker position sink
   under the same ×10 workload.
+- [x] Compare batched and per-row Timescale position writes on the same input.
 - [ ] Record the source-to-map latency in a live window and compare it with
   replay pipeline latency, using separate time origins for the two clocks.
 
@@ -43,10 +44,11 @@ can exercise the same replay commands with the same timestamps on a smaller inpu
 
 The connected runs test ingestion through storage, with one active SignalR
 viewport. [Connected pipeline results](../benchmarks.md#stage-8-connected-pipeline-replay)
-Timescale took 70% of the measured Redis, Timescale and Kafka commit time
-with the stop and anomaly sinks active. Compare a batched Timescale write
-against the current insert loop on the same input.
-[Worker timings](../benchmarks.md#worker-position-sink-profile)
+Batching shortened position writes. The stop-event group was last to catch
+up in that run, and the full pipeline took longer than in the per-row
+control. Profile the stop-event write path before adopting the batch
+variant. [Worker timings](../benchmarks.md#worker-position-sink-profile) ·
+[Batch comparison](../benchmarks.md#batched-timescale-position-writes)
 
 For C2, report the measured raw and published rates against the ×10 targets
 of 15,000 records/s and 12,000 positions/s. Verify that backlog stays bounded

@@ -1094,6 +1094,35 @@ persisted the same 36,364 warm positions, 5,922 stop events and 22 anomaly
 events as the earlier connected run. The exported Timescale batch sizes
 sum to the persisted position count, and the dead-letter topic was empty.
 
-`VehiclePositionStore.InsertManyAsync` runs one INSERT per position inside
-a transaction. The next comparison will measure a batched write on this
-same input, with the same conflict handling and Kafka commit order.
+The profiled `VehiclePositionStore.InsertManyAsync` awaits one INSERT per
+position inside a transaction.
+
+### Batched Timescale position writes
+
+The experiment repeated the same ×10 profile with `NpgsqlBatch` groups of
+up to 512 ordered INSERT commands. One transaction covered the entire
+flush. Each INSERT used the existing primary key and conflict clause.
+For the control, the instrumented Worker used the original position store.
+Both runs used fresh Kafka groups and topics, an empty Redis and separate
+copies of the same imported schedule. [Npgsql batching](https://www.npgsql.org/doc/basic-usage.html#batching)
+
+| Measure | Per-row control | Batched writes |
+|---|---:|---:|
+| Total time in Timescale position flushes | 64.64 s | 21.99 s |
+| Total time in Redis position flushes | 26.92 s | 44.56 s |
+| Peak sampled Worker position lag | 325,386 | 308,148 |
+| Position group caught up | 101.9 s | 86.6 s |
+| Stop-event group caught up | 87.9 s | 123.9 s |
+| All four groups caught up | 101.9 s | 123.9 s |
+
+Elapsed times start with the Ingestor. Each run persisted 36,364 warm
+positions and 5,922 stop events, and the dead-letter topic remained empty.
+The Processor published 22 anomaly events in the control and 21 in the
+experiment, with 14 IDs shared. All emitted anomalies were stored. The
+difference was already present in the Processor's Kafka output.
+
+Batching reduced time in the position store by 66%. The stop-event group
+was last to catch up in the batched run, and the total drain took 22 s
+longer than in the control. These are individual local runs. The batch
+variant remains an experiment pending measurement of the stop-event sink
+under the same load.
