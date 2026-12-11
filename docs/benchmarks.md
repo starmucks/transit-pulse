@@ -919,3 +919,74 @@ computed only for this measurement.
 - This is **not** the HSL 2.7 stop-feed match (class + ≤10 s p95). MBTA TripUpdates still carry no `delay` field
   (stage 1); ET/TU absolute times are predictions, not observed stop calls, so the timetable is the shared official
   baseline for both cities until a stop-call archive exists.
+
+## Stage 8 Ingestor replay baseline
+
+Measured on 2026-12-11 at `4a694d5` with a Windows .NET 10 Release build and
+local Redpanda `v26.2.4`, configured with one shard and a 1 GiB memory target.
+The input is the full HSL feed from 2026-11-04 06:00 to 06:05 UTC, end
+exclusive, from `hsl-20261104T06Z-0.parquet` (SHA-256
+`1e695c4c2b8c08c9a45ec9fb2c8e2a2f02cb45fb66df82a1c8d779c59e2eef78`).
+Each run used a fresh Kafka topic with 12 partitions.
+
+| Replay speed | Raw records | Replay source time | Raw records/s | Positions in Kafka | Process wall time | Kafka positions/s over process lifetime |
+|---|---:|---:|---:|---:|---:|---:|
+| ×10 | 470,504 | 30.01 s | 15,679 | 365,163 | 32.54 s | 11,220 |
+| ×50 | 470,504 | 14.57 s | 32,300 | 365,163 | 16.17 s | 22,577 |
+
+Kafka counts come from the sum of partition high watermarks minus starting
+offsets after shutdown. Both counts matched the Ingestor summary. The raw
+rate uses the replay source timer. The Kafka rate uses total process wall
+time, including startup and shutdown. A five-minute window takes about
+6 seconds at ideal ×50 pacing. The measured source took 14.57 seconds.
+The ×10 wall-time Kafka rate was below 12,000 positions/s. C2 acceptance
+still requires steady rates and lag from the connected pipeline.
+
+### Reproduce the baseline
+
+Run from the repository root with local Docker running. Use the full HSL
+archive root for the rates above. The
+[committed tram 9 fixture](../tests/TransitPulse.Replay.Tests/Fixtures/hsl-tram-9-hour/README.md)
+can use the same commands and timestamps with its own `archive` subdirectory.
+It produces 3,134 Kafka positions from 12,534 raw records at both speeds.
+
+```powershell
+dotnet build src/TransitPulse.Ingestor/TransitPulse.Ingestor.csproj -c Release
+$archive = Read-Host 'Path to archive root'
+$broker = 'transitpulse-stage8-baseline'
+docker run --rm --detach --name $broker --publish 127.0.0.1:29092:29092 --memory 1536m `
+  redpandadata/redpanda:v26.2.4 redpanda start --smp 1 --memory 1G --overprovisioned `
+  --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:29092 `
+  --advertise-kafka-addr internal://127.0.0.1:9092,external://127.0.0.1:29092
+docker exec $broker rpk cluster health
+```
+
+Once `rpk cluster health` reports `Healthy: true`, run both speeds.
+
+```powershell
+$dll = 'src/TransitPulse.Ingestor/bin/Release/net10.0/TransitPulse.Ingestor.dll'
+$runId = [guid]::NewGuid().ToString('N').Substring(0, 8)
+try {
+    foreach ($speed in 10, 50) {
+        $topic = "positions.raw.stage8-$runId-x$speed"
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        dotnet $dll '--Ingestor:Mode=replay' "--Archive:RootDirectory=$archive" `
+          '--Replay:From=2026-11-04T06:00:00Z' '--Replay:To=2026-11-04T06:05:00Z' `
+          '--Replay:Feeds:0=hsl' "--Replay:Speed=$speed" '--Kafka:BootstrapServers=127.0.0.1:29092' `
+          "--Kafka:PositionsTopic=$topic" '--OTEL_EXPORTER_OTLP_ENDPOINT='
+        $timer.Stop()
+        if ($LASTEXITCODE -ne 0) { throw "Replay at x$speed failed." }
+
+        $offsets = docker exec $broker rpk topic describe $topic -p --format json
+        if ($LASTEXITCODE -ne 0) { throw "Could not read Kafka offsets for $topic." }
+        $partitions = ($offsets | Out-String | ConvertFrom-Json).partitions
+        $positions = ($partitions | ForEach-Object {
+            $_.high_watermark - $_.log_start_offset
+        } | Measure-Object -Sum).Sum
+        "Speed $speed, $positions positions, $($timer.Elapsed.TotalSeconds) process seconds"
+    }
+}
+finally {
+    docker stop $broker
+}
+```

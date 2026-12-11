@@ -1,0 +1,76 @@
+# Stage 8 — Observability, load and production
+
+> **Status** — In progress · **Brief** — C2, C3, C7, C8 and C10
+
+## Starting point
+
+| Area | Available today | Stage 8 work |
+|---|---|---|
+| Telemetry | Ingestor, Processor, Worker and API share OpenTelemetry setup. Aspire supplies the OTLP endpoint locally. The services emit feed, processing, storage and map metrics. | Verify exported signals under load, follow a position across service boundaries and publish a health dashboard. |
+| Throughput | The benchmarks record earlier Processor-only rates and live lag. The replay regression checks golden stop events on one Helsinki tram route. | Measure the current pipeline at ×10 and ×50 using a fixed archive window. Record Kafka lag and resource use alongside throughput. |
+| Map latency | The browser probe measures source-to-map latency and segment ages. The latest published Helsinki window reached p95 1.22 s. | Repeat the end-to-end measurement under load and record latency and errors for API and SignalR clients. |
+| Deployment | The demo Compose stack serves a local archive replay. ADR-0016 describes on-demand public hosting. | Rehearse the deploy and teardown on a production-shaped host after approval, verify HTTPS and validate Helm on kind in CI. |
+
+[Shared telemetry setup](../../src/TransitPulse.ServiceDefaults/ServiceDefaultsExtensions.cs) ·
+[Benchmarks](../benchmarks.md) · [Demo Compose](../demo-compose.md) ·
+[Hosting decision](../adr/0016-run-the-public-demo-on-demand-with-archive-replay.md)
+
+Start with `transitpulse.feed.records` and `transitpulse.positions.accepted`
+at ingestion, `transitpulse.processor.lag` and
+`transitpulse.processor.lag_time` in the Processor,
+`transitpulse.worker.positions_lag_time` at storage and
+`transitpulse_map_subscribers` in the API. The API exposes `/health`.
+The demo Compose stack needs an OTLP destination, and the initial Kafka
+position message needs trace context to connect its downstream spans.
+
+## 8.1 Archive replay baseline
+
+- [x] Run the Release Ingestor at ×10 and ×50 against the same Helsinki
+  archive range and verify published position counts against broker offsets.
+- [ ] Repeat with Processor, Worker and API connected. Publish throughput,
+  consumer lag and resource graphs from runs on the same recorded input.
+- [ ] Record the source-to-map latency in a live window and compare it with
+  replay pipeline latency, using separate time origins for the two clocks.
+
+The first check uses the full HSL feed from 2026-11-04 06:00 to 06:05 UTC and
+isolates the Ingestor and Redpanda. Both runs published the same 365,163
+positions. The ×10 run averaged 11,220 published positions/s over the
+process lifetime. [Results and reproduction](../benchmarks.md#stage-8-ingestor-replay-baseline)
+The committed [tram 9 fixture](../../tests/TransitPulse.Replay.Tests/Fixtures/hsl-tram-9-hour/README.md)
+can exercise the same replay commands with the same timestamps on a smaller input.
+
+For C2, report the measured raw and published rates against the ×10 targets
+of 15,000 records/s and 12,000 positions/s. Verify that backlog stays bounded
+once downstream services are connected. For C3, the p95 below 2 seconds is
+for source-to-map latency in live traffic. The archive retains its original
+timestamps. Run latency to the browser on a replay clock or use processing
+timestamps for replay measurements.
+
+## 8.2 Telemetry and health dashboard
+
+- [ ] Capture telemetry from a local replay with the four deployable services.
+  Graph feed rate, normalized positions, consumer lag, Worker write errors
+  and map activity.
+- [ ] Verify a trace across the Ingestor, Kafka and downstream services.
+  Exercise one failure and verify the corresponding dashboard and alert.
+- [ ] Publish a health view suitable for the public demo.
+
+## 8.3 API and SignalR load
+
+- [ ] Run k6 scenarios for map viewport subscriptions and representative API
+  reads. Record concurrency, throughput, latency distributions and errors.
+- [ ] Use BenchmarkDotNet on a hot path identified by the end-to-end run.
+  Repeat the system measurement after any optimization.
+
+## 8.4 Deployment
+
+- [ ] Measure memory and CPU with the demo Compose stack on a production-shaped
+  host within the brief's budget.
+- [ ] Verify HTTPS and automated deploy and teardown through the demo runbook.
+- [ ] Validate Helm charts on kind in CI.
+
+## Stage acceptance
+
+- [ ] Publish throughput, lag and latency results with inputs and reproduction steps.
+- [ ] Show the health dashboard and the distributed trace.
+- [ ] Verify the production-shaped Compose deployment and the Helm CI run.
