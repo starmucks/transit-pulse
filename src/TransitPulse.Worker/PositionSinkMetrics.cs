@@ -1,8 +1,9 @@
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
 namespace TransitPulse.Worker;
 
-/// <summary>Counters and lag for the position sink (stage 3.2).</summary>
+/// <summary>Counters, lag and operation timings for the position sink.</summary>
 internal sealed class PositionSinkMetrics
 {
     /// <summary>Meter name; the host exports the meter named after the application.</summary>
@@ -13,6 +14,8 @@ internal sealed class PositionSinkMetrics
     private readonly Counter<long> _postgresErrors;
     private readonly Counter<long> _redisErrors;
     private readonly Histogram<double> _lagTime;
+    private readonly Histogram<double> _operationDuration;
+    private readonly Histogram<long> _flushBatchSize;
 
     /// <summary>Creates the instruments.</summary>
     public PositionSinkMetrics(IMeterFactory meterFactory)
@@ -32,6 +35,18 @@ internal sealed class PositionSinkMetrics
             "Time from the Kafka message timestamp to sink consume.",
             null,
             new InstrumentAdvice<double> { HistogramBucketBoundaries = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 300] });
+        _operationDuration = meter.CreateHistogram(
+            "transitpulse.worker.positions_operation_duration",
+            "s",
+            "Time spent in a successful Redis flush, Timescale flush or Kafka offset commit.",
+            null,
+            new InstrumentAdvice<double> { HistogramBucketBoundaries = [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5] });
+        _flushBatchSize = meter.CreateHistogram(
+            "transitpulse.worker.positions_flush_batch_size",
+            "{position}",
+            "Positions passed to the store in a successful flush.",
+            null,
+            new InstrumentAdvice<long> { HistogramBucketBoundaries = [1, 10, 25, 50, 100, 250, 500, 1000, 2500] });
     }
 
     /// <summary>Records how many rows Timescale accepted in a flush.</summary>
@@ -51,6 +66,18 @@ internal sealed class PositionSinkMetrics
 
     /// <summary>Records a Redis flush failure.</summary>
     public void RedisError() => _redisErrors.Add(1);
+
+    /// <summary>Records the duration and input size of a successful storage flush.</summary>
+    public void Flushed(string operation, int count, long startedAt)
+    {
+        var tag = new KeyValuePair<string, object?>("operation", operation);
+        _operationDuration.Record(Stopwatch.GetElapsedTime(startedAt).TotalSeconds, tag);
+        _flushBatchSize.Record(count, tag);
+    }
+
+    /// <summary>Records a successful offset commit, including offset aggregation.</summary>
+    public void Committed(long startedAt) =>
+        _operationDuration.Record(Stopwatch.GetElapsedTime(startedAt).TotalSeconds, new KeyValuePair<string, object?>("operation", "kafka_commit"));
 
     /// <summary>Records consumer lag when the broker stamped the message.</summary>
     public void Lag(double? lagSeconds)
