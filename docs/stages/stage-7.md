@@ -1,6 +1,6 @@
 # Stage 7 — Arrival predictions on the map
 
-> **Status** — In progress · **Brief** — C6, §§6.7 and 10
+> **Status** — Implementation merged, acceptance recorded · **Brief** — C6, §§6.7 and 10
 
 ## Goal
 
@@ -28,12 +28,10 @@ published holdout results provide the aggregate comparison.
 
 ## 7.2 Vehicle card
 
-- Assemble a point-in-time feature snapshot for a vehicle's current scheduled
-  next-stop occurrence. Reuse the versioned Prediction API and feature schema.
-- Show a fresh estimate, model version, target stop and update time. Display
-  schedule or official estimates with their own labels and freshness.
-- Keep an explicit unavailable state for vehicles without a usable snapshot
-  or a model enabled for that feed.
+- [x] Assemble a point-in-time feature snapshot for the current scheduled
+  next-stop occurrence and call the versioned Prediction API.
+- [x] Show the Helsinki model estimate, version, target stop and update time.
+- [x] Show an explicit unavailable state when the card cannot show a fresh estimate.
 
 The first live implementation is Helsinki. The vehicle card calls the versioned
 model on demand from the Processor's next stop and fresh positions in Redis.
@@ -43,13 +41,11 @@ The checked-in replay remains the three-way comparison with the official ETA.
 
 ## 7.3 Stop card
 
-- Show upcoming arrivals with route, time, source and update time. Use official
-  predictions where available and applicable.
-- Include a Transit Pulse forecast only when the requested stop is the
-  upcoming stop occurrence supported by that forecast. Label schedule entries
-  and observed arrivals by source and type.
-- Check empty and stale data, a mismatch between the stop and target occurrence,
-  and a replay clock before a forecast was received.
+- [x] Show upcoming arrivals with route, time and source, including the update
+  time for model forecasts. Show recent observed events separately.
+- [x] Use a Transit Pulse forecast only for its matched upcoming stop occurrence.
+- [x] Keep the timetable available when the model forecast is stale, unavailable
+  or belongs to another occurrence.
 
 The stop board shows up to 12 upcoming calls from the active GTFS timetable.
 In Helsinki a model prediction can replace the matching trip, service date and
@@ -69,3 +65,22 @@ replay comparison. The live board currently has GTFS and Transit Pulse sources.
 - [x] Regular vehicle and stop cards label each forecast source and timestamp
   and handle missing or stale data.
 - [x] The demo links to the held-out evaluation alongside the single trip.
+
+The archive case is route 71 at Paavalinkirkko. Advancing to the recorded
+arrival shows absolute errors of 26 seconds for Transit Pulse, 106 seconds
+for schedule plus delay and 31 seconds for HSL Trip Updates. The
+[holdout evaluation](stage-6.md#published-helsinki-holdout-results) reports
+the aggregate and per-horizon results separately.
+
+The Chrome check opened the vehicle marker, advanced to the observed arrival,
+verified the three errors and returned to the original forecast snapshot.
+
+## Closure
+
+- [PR #156](https://github.com/starmucks/transit-pulse/pull/156) merged the
+  archive demo and the vehicle and stop cards into `main` at `b817af3`.
+- All six PR checks passed, and the
+  [merged-commit CI run](https://github.com/starmucks/transit-pulse/actions/runs/48390261954)
+  succeeded. Local verification covered 22 web tests and 125 integration
+  tests, including the opt-in Helsinki replay with the verified ONNX bundle.
+- [v0.7 release notes](../releases/v0.7.md) record the scope and demo steps.
