@@ -1066,3 +1066,34 @@ container memory is Docker's sampled usage. Peaks occur at different times.
    three infrastructure containers.
 4. Verify the final Kafka offsets, the dead-letter topic, row counts in
    TimescaleDB, and at least one SignalR frame with vehicle data.
+
+### Worker position sink profile
+
+The profile repeats the connected ×10 run with the stop and anomaly sinks
+active. Configure OTLP for the Worker and collect
+`transitpulse.worker.positions_operation_duration` and
+`transitpulse.worker.positions_flush_batch_size` from its meter.
+The benchmark sends cumulative histograms to a local OTLP receiver and
+reads the final export after all four consumer groups have caught up.
+
+The duration metric covers successful calls. Redis and Timescale record
+the wall time of their respective store calls. The Kafka measurement
+includes collecting the latest offset per partition and committing it.
+Batch size counts positions passed to each store. The timings exclude
+polling, parsing, thinning and retry delays.
+
+| Successful operation | Calls | Total wall time | Mean duration | p95 bucket upper bound | Mean / max positions per flush |
+|---|---:|---:|---:|---:|---:|
+| Redis flush | 158 | 28.97 s | 183 ms | 1,000 ms | 2,306 / 8,763 |
+| Timescale flush | 89 | 68.36 s | 768 ms | 2,000 ms | 409 / 1,201 |
+| Kafka offset commit | 19 | 0.22 s | 12 ms | 50 ms | — |
+
+Timescale accounted for 70% of the combined time in those three operations.
+The benchmark took 112.4 seconds to drain all four Kafka groups. It
+persisted the same 36,364 warm positions, 5,922 stop events and 22 anomaly
+events as the earlier connected run. The exported Timescale batch sizes
+sum to the persisted position count, and the dead-letter topic was empty.
+
+`VehiclePositionStore.InsertManyAsync` runs one INSERT per position inside
+a transaction. The next comparison will measure a batched write on this
+same input, with the same conflict handling and Kafka commit order.
