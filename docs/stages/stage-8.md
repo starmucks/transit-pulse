@@ -27,7 +27,7 @@ position message needs trace context to connect its downstream spans.
 
 - [x] Run the Release Ingestor at ×10 and ×50 against the same Helsinki
   archive range and verify published position counts against broker offsets.
-- [ ] Repeat with Processor, Worker and API connected. Publish throughput,
+- [x] Repeat with Processor, Worker and API connected. Publish throughput,
   consumer lag and resource graphs from runs on the same recorded input.
 - [ ] Record the source-to-map latency in a live window and compare it with
   replay pipeline latency, using separate time origins for the two clocks.
@@ -38,6 +38,12 @@ positions. The ×10 run averaged 11,220 published positions/s over the
 process lifetime. [Results and reproduction](../benchmarks.md#stage-8-ingestor-replay-baseline)
 The committed [tram 9 fixture](../../tests/TransitPulse.Replay.Tests/Fixtures/hsl-tram-9-hour/README.md)
 can exercise the same replay commands with the same timestamps on a smaller input.
+
+The connected runs test ingestion through storage, with one active SignalR
+viewport. [Connected pipeline results](../benchmarks.md#stage-8-connected-pipeline-replay)
+The next measurement should break the Worker position flush into Redis batch
+time, Timescale write time and batch sizes while the stop and anomaly sinks
+are active.
 
 For C2, report the measured raw and published rates against the ×10 targets
 of 15,000 records/s and 12,000 positions/s. Verify that backlog stays bounded

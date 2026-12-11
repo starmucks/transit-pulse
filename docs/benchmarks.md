@@ -990,3 +990,79 @@ finally {
     docker stop $broker
 }
 ```
+
+## Stage 8 connected pipeline replay
+
+The connected runs use the same five-minute HSL input and the same Release
+code as the Ingestor baseline. Ingestor, Processor, Worker and API ran as
+Windows host processes. Redpanda, TimescaleDB and Redis ran in local Docker
+with the demo's resource limits. The matching HSL snapshot
+`2026-11-03T1433Z.zip` supplied 10,435,320 stop times. The import and
+Processor schedule load finished before the timed runs.
+
+Each speed used its own Kafka topics, consumer groups and copy of the
+imported database. Redis was empty at the start of each run. Compression
+and retention jobs on the historical position and event tables were paused
+in the benchmark databases so cleanup could not race the run. The Worker
+used its usual 250 ms hot thinning, 10 s warm thinning, 100 ms flush interval
+and five-second offset commits. Telegram and model inference were disabled.
+A single SignalR client subscribed to a Helsinki viewport. The run did not
+replay browser traffic or measure live source-to-map latency.
+
+| Measure | ×10 | ×50 |
+|---|---:|---:|
+| Replay source, raw records/s | 15,682 | 28,064 |
+| Kafka input in the central replay interval, positions/s | 13,068 | 24,494 |
+| Processor output in the same interval, positions/s | 13,422 | 13,753 |
+| Peak sampled Processor lag, positions | 116,608 | 224,158 |
+| Peak sampled Worker position lag | 318,593 | 329,692 |
+| Elapsed to all four groups caught up | 104.9 s | 105.7 s |
+| Time from Ingestor exit to all four groups caught up | 72.8 s | 86.1 s |
+| SignalR frames with added or updated vehicles | 287 | 310 |
+
+Both runs consumed 365,163 input positions and produced 365,160 enriched
+positions. The dead-letter topic remained empty. The Worker persisted
+36,364 warm positions, 5,922 stop events and 22 anomaly events in each run.
+All four consumer groups reached zero lag, and `/health` returned Healthy.
+
+The central interval runs from the first to the last sample with between 5%
+and 95% of the final Kafka input. Lag is the log-end offset minus the
+committed offset and includes work awaiting the next commit. The ×10
+central Kafka input exceeded the C2 position-rate target, but Worker lag
+grew during replay. Speeding up ingestion at ×50 raised peak lag with
+little change to total time to drain. The connected run has yet to meet C2.
+
+| Component | ×10 peak CPU / memory | ×50 peak CPU / memory |
+|---|---:|---:|
+| Ingestor | 203% / 269 MiB | 194% / 266 MiB |
+| Processor | 147% / 244 MiB | 144% / 330 MiB |
+| Worker | 81% / 330 MiB | 76% / 325 MiB |
+| API | 72% / 127 MiB | 73% / 126 MiB |
+| Redpanda | 92% / 428 MiB | 78% / 531 MiB |
+| TimescaleDB | 74% / 594 MiB | 65% / 590 MiB |
+| Redis | 61% / 25 MiB | 60% / 31 MiB |
+
+CPU is a percentage of one core. Application memory is peak working set and
+container memory is Docker's sampled usage. Peaks occur at different times.
+
+![Kafka rates, committed-offset lag and local resource usage at ×10 and ×50](images/stage8-connected-replay.png)
+
+### Sampling and reproduction
+
+1. Use the archive range and Release Ingestor settings from the previous
+   [baseline](#stage-8-ingestor-replay-baseline). Use the database, Redis,
+   Kafka and Worker settings from the [demo stack](demo-compose.md) for
+   an isolated local run. Import the matching HSL snapshot and set the
+   Processor's `Schedule:ServiceDate` to `2026-11-04`.
+2. Before starting Ingestor, wait for the Processor's schedule load log,
+   four stable Kafka groups and the API's `/health`. Subscribe to the
+   `/hubs/vehicles` hub with a Helsinki viewport. The measured viewport
+   was west 24.7, south 60.05, east 25.18 and north 60.45.
+3. During and after replay, sample `rpk group describe --format json` for
+   the Processor and the Worker's position, stop and anomaly groups.
+   Record log-end offsets and committed offsets. Continue until the
+   Ingestor exits and all four groups reach zero lag. Sample application
+   working sets and CPU time and use `docker stats --no-stream` for the
+   three infrastructure containers.
+4. Verify the final Kafka offsets, the dead-letter topic, row counts in
+   TimescaleDB, and at least one SignalR frame with vehicle data.

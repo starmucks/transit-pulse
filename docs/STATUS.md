@@ -5,7 +5,7 @@
 **Updated:** 2026-12-11 · **Stage 8** · Observability and archive load baseline
 
 ## Сделано
-- **8.1.** Inventoried telemetry and measured Helsinki archive replay at ×10 and ×50 from the Ingestor to Kafka. [Baseline](benchmarks.md#stage-8-ingestor-replay-baseline) · [Stage 8 plan](stages/stage-8.md)
+- **8.1.** Measured Helsinki archive replay at ×10 and ×50 through storage and a SignalR viewport. All groups caught up after replay, with the largest lag at the Worker position sink. [Connected results](benchmarks.md#stage-8-connected-pipeline-replay) · [Stage 8 plan](stages/stage-8.md)
 - **Stage 7 complete.** Helsinki model forecasts are available on vehicle and stop cards. The archive demo compares three forecasts against the recorded arrival. [Acceptance](stages/stage-7.md#stage-acceptance) · [Release v0.7](https://github.com/starmucks/transit-pulse/releases/tag/v0.7)
 - **Stage 6 complete.** The published Release API matched 120 versioned forecasts with archived arrivals. [Acceptance evidence](stages/stage-6.md#stage-acceptance) · [Release v0.6](https://github.com/starmucks/transit-pulse/releases/tag/v0.6)
 - **6.7** API serves versioned ETA over internal gRPC with ONNX inference. [Stage 6 plan](stages/stage-6.md)
@@ -24,7 +24,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Connect the Processor, Worker and API to the [Stage 8 archive replay](stages/stage-8.md#81-archive-replay-baseline) and measure steady throughput, lag and resource use.
+1. Profile Redis and Timescale flushes in the Worker position sink during the [Stage 8 archive replay](stages/stage-8.md#81-archive-replay-baseline).
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
