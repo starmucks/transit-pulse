@@ -64,20 +64,52 @@ const delays = samples
   .filter(s => s.ingestedMs !== null)
   .map(s => s.receivedMs - Date.parse(start) - (s.ingestedMs - Date.parse(first)) / Number(speed))
   .sort((a, b) => a - b)
-function percentile(p) {
-  if (!delays.length) return null
-  const i = (delays.length - 1) * p
-  const lo = delays[Math.floor(i)]
-  return lo + (delays[Math.ceil(i)] - lo) * (i % 1)
+function percentile(sorted, p) {
+  if (!sorted.length) return null
+  const i = (sorted.length - 1) * p
+  const lo = sorted[Math.floor(i)]
+  return lo + (sorted[Math.ceil(i)] - lo) * (i % 1)
 }
 console.table({ n: delays.length, missing: samples.length - delays.length,
-  p50Ms: percentile(0.5), p95Ms: percentile(0.95) })
+  p50Ms: percentile(delays, 0.5), p95Ms: percentile(delays, 0.95) })
 ```
 
 The start is the scheduled release of a record. The endpoint is the
 browser's acceptance of a SignalR delta, before React and MapLibre paint.
 `redisMs` marks the start of the Worker Redis write and `sentMs` marks
 the API send. Optional timestamps are null when unavailable.
+
+### Measuring marker cadence
+
+Open `?bench=1&cadence=1` with a fixed camera and one feed. Before
+starting replay, collect the changes in the browser console.
+
+```js
+const changes = []
+const recordFrame = ({ detail }) => changes.push(...detail)
+window.addEventListener('transitpulse:cadence', recordFrame)
+```
+
+After the final frames arrive, stop collection and use the `percentile`
+function above to inspect the samples.
+
+```js
+window.removeEventListener('transitpulse:cadence', recordFrame)
+const updates = changes.map(s => s.updateGapMs).sort((a, b) => a - b)
+const moves = changes.flatMap(s => s.moveGapMs === null ? [] : [s.moveGapMs]).sort((a, b) => a - b)
+console.table({ updates: updates.length, updateP95Ms: percentile(updates, 0.95),
+  moves: moves.length, moveP95Ms: percentile(moves, 0.95) })
+```
+
+On MapLibre render events, the probe queries the vehicle circle layer.
+The first sighting seeds each vehicle. Repeated frames, tile copies and
+the first sighting after leaving the view contribute no intervals.
+`updateGapMs` measures time between distinct observations of a marker.
+`moveGapMs` measures time between changes of its rendered point, including
+stops. The first movement has no prior movement to compare with.
+`renderedMs` and `ingestedMs` can replace the browser receipt and archive
+timestamps in the replay calculation above. The render event precedes
+physical display. The extra layer query runs only with both flags enabled.
 
 ## Helsinki ETA replay
 
