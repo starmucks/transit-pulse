@@ -17,6 +17,8 @@
   deletes any prior row for that id in a ±2 day window, then inserts. Kafka `events.stop` retention is 24 h, so
   repeats land in uncompressed chunks (compress after 7 days); do not expect delete+insert against compressed history.
   Nullable `delay_sec` feeds `punctuality_by_route_day`; the sink may leave it null until events carry delay.
+  The Worker exports `transitpulse.stop_events.write_duration` for the
+  database operations and the complete upsert, from connection open through commit.
   API stop-panel reads use `StopEventReader` (index `stop_events_feed_stop_at` on `(feed_id, stop_id, at DESC)`).
   Route and feed punctuality use `PunctualityReader` against the CAGG; missing days return zeros, not null.
   Feed rollups weight per-route averages by arrival counts.

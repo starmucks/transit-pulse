@@ -19,6 +19,7 @@ using TransitPulse.Worker.Kafka;
 var builder = Host.CreateApplicationBuilder(args);
 
 builder.AddServiceDefaults();
+builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics.AddMeter(StopEventStore.MeterName));
 // Connection string ConnectionStrings:transitpulse, given by the AppHost; adds Npgsql health check, traces and metrics.
 builder.AddNpgsqlDataSource("transitpulse");
 // Redis resource named by the AppHost; registers the shared client, health check and telemetry.
