@@ -5,6 +5,7 @@
 **Updated:** 2026-12-16 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
+- **8.1.** Position sink keeps the latest map update per vehicle per Redis flush so ×10 hot writes do not multiply by every thinned point.
 - **8.1.** Warm `vehicle_positions` inserts use bounded Npgsql batches (≤512) per flush so Timescale is not one round-trip per row under ×10.
 - **8.1.** Processor event-time partition pacing (20 s / 10 s) bounds bunching pending and Redis checkpoints under ×10; Worker positions lag fell. [Evidence](benchmarks.md#event-time-partition-pacing-under-ten-times-speed). C2 remains open on the Worker path.
 - **8.1.** Ingestor now separates equal and older timestamps. [Archive verification](benchmarks.md#checking-timestamp-rejections-against-the-live-run) matched all three live feed totals.
@@ -34,7 +35,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Remeasure Worker positions lag at ×10 with paced Processor + batched warm inserts; then latest-per-vehicle Redis / stop batches if still needed. Repeat Helsinki latency with synchronized clocks.
+1. Remeasure ×10 after latest-per-vehicle Redis (batches alone left positions lag ~2.8M / drain ~1120 s); then stop write batching if needed. Repeat Helsinki latency with synchronized clocks.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
