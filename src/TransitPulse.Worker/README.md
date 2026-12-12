@@ -16,6 +16,9 @@
   thinner (10 s) share one consume loop; buffers flush about every 100 ms (**Redis then Postgres**); Kafka offsets still
   commit on `Kafka:CommitInterval`. `ON CONFLICT DO NOTHING` on warm PK; GEO member overwrite on Redis.
 - **Commit offsets only after a successful write.** An automatic commit would lose an event that never reached storage.
+- **Redis experiment.** Within each flush the Worker keeps the last accepted update per feed and vehicle.
+  The map sees the latest attributes and ETA snapshot together. Earlier points in the same flush remain
+  eligible for Timescale history. A failed Redis write retains the group for retry.
 - **Stop-event transaction experiment.** After one blocking poll the sink polls without waiting for up to 15 more
   records. It makes their offsets eligible for commit only after the group succeeds. A parsing or argument
   error triggers individual retries to isolate unreadable records. A PostgreSQL error stops the sink and
