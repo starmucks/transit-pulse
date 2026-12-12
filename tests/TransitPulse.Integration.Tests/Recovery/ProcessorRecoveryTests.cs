@@ -60,6 +60,61 @@ public sealed class ProcessorRecoveryTests :
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Stop_sink_replays_after_database_failure_and_skips_only_the_unreadable_record()
+    {
+        var database = await _postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var topics = await CreateTopicsAsync("sink-retry");
+        var arrival = new VehicleStopEvent("hsl", "40/415", "1009_14", "1009", 0, _day, "1020453", 1,
+            StopEventKind.Arrival, _t0);
+        var updated = arrival with { At = _t0.AddSeconds(1) };
+        using (var producer = new ProducerBuilder<string, byte[]>(new ProducerConfig
+        {
+            BootstrapServers = _redpanda.BootstrapServers,
+        }).Build())
+        {
+            byte[][] messages = [StopEventMessage.Value(arrival), "{"u8.ToArray(), StopEventMessage.Value(updated)];
+            foreach (var value in messages)
+            {
+                await producer.ProduceAsync(topics.StopEvents,
+                    new Message<string, byte[]> { Key = StopEventMessage.Key(arrival), Value = value }, Ct);
+            }
+        }
+
+        StopEventSink NewSink() => new(
+            Options.Create(new WorkerKafkaOptions
+            {
+                BootstrapServers = _redpanda.BootstrapServers,
+                GroupId = topics.GroupId,
+                StopEventsTopic = topics.StopEvents,
+                CommitInterval = TimeSpan.FromMilliseconds(100),
+            }),
+            database, new StopEventStore(database), TimeProvider.System, NullLogger<StopEventSink>.Instance);
+
+        await using var reject = database.CreateCommand("ALTER TABLE public.stop_events ADD CONSTRAINT reject_write CHECK (false)");
+        await reject.ExecuteNonQueryAsync(Ct);
+        using var failed = NewSink();
+        await failed.StartAsync(Ct);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => failed.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30), Ct));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Equal(0, CommittedTotal(topics.StopEvents, topics.GroupId));
+
+        await using var allow = database.CreateCommand("ALTER TABLE public.stop_events DROP CONSTRAINT reject_write");
+        await allow.ExecuteNonQueryAsync(Ct);
+        using var restarted = NewSink();
+        await restarted.StartAsync(Ct);
+        try
+        {
+            await WaitUntilAsync(() => CommittedTotal(topics.StopEvents, topics.GroupId) == 3, TimeSpan.FromSeconds(30));
+            Assert.Equal(updated.At, Assert.Single(await ReadStopEventsAsync(database)).At);
+        }
+        finally
+        {
+            await restarted.StopAsync(Ct);
+        }
+    }
+
+    [Fact]
     public async Task Crash_after_checkpoint_before_offset_commit_matches_uninterrupted_stop_events()
     {
         var baseline = await RunScenarioAsync(crash: CrashWindow.None);
