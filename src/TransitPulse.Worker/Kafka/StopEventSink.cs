@@ -22,6 +22,7 @@ internal sealed partial class StopEventSink(
     ILogger<StopEventSink> logger) : BackgroundService
 {
     private static readonly TimeSpan _pollTimeout = TimeSpan.FromMilliseconds(100);
+    private const int MaxBatchSize = 16;
 
     private readonly WorkerKafkaOptions _options = options.Value;
 
@@ -47,23 +48,29 @@ internal sealed partial class StopEventSink(
         {
             var nextCommit = timeProvider.GetUtcNow() + _options.CommitInterval;
             var pending = new List<TopicPartitionOffset>();
+            var batch = new List<ConsumeResult<string, byte[]>>(MaxBatchSize);
             while (!stopping.IsCancellationRequested)
             {
-                var result = TryConsume(consumer);
-                if (result is { IsPartitionEOF: false })
+                batch.Clear();
+                for (var i = 0; i < MaxBatchSize; i++)
                 {
-                    try
+                    // Drain only buffered records after the first poll so quiet feeds do not wait for a full batch.
+                    var result = TryConsume(consumer, i == 0 ? _pollTimeout : TimeSpan.Zero);
+                    if (result is null or { IsPartitionEOF: true })
                     {
-                        var stopEvent = StopEventMessage.Parse(result.Message.Value);
-                        await store.UpsertAsync(stopEvent, stopping);
-                    }
-                    catch (Exception ex) when (ex is JsonException or ArgumentException)
-                    {
-                        // Same contract as the Processor DLQ path: a poison record must not restart the process forever.
-                        LogPoison(result.TopicPartitionOffset.ToString(), ex.GetType().Name, ex.Message);
+                        break;
                     }
 
-                    pending.Add(new TopicPartitionOffset(result.TopicPartition, result.Offset + 1));
+                    batch.Add(result);
+                }
+
+                if (batch.Count > 0)
+                {
+                    await WriteBatchAsync(batch, stopping);
+                    foreach (var result in batch)
+                    {
+                        pending.Add(new TopicPartitionOffset(result.TopicPartition, result.Offset + 1));
+                    }
                 }
 
                 if (timeProvider.GetUtcNow() >= nextCommit)
@@ -81,11 +88,35 @@ internal sealed partial class StopEventSink(
         }
     }
 
-    private ConsumeResult<string, byte[]>? TryConsume(IConsumer<string, byte[]> consumer)
+    private async Task WriteBatchAsync(List<ConsumeResult<string, byte[]>> batch, CancellationToken stopping)
     {
         try
         {
-            return consumer.Consume(_pollTimeout);
+            var events = batch.ConvertAll(result => StopEventMessage.Parse(result.Message.Value));
+            await store.UpsertManyAsync(events, stopping);
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            // Isolate poison records after rollback. Database failures still escape without advancing offsets.
+            foreach (var result in batch)
+            {
+                try
+                {
+                    await store.UpsertAsync(StopEventMessage.Parse(result.Message.Value), stopping);
+                }
+                catch (Exception error) when (error is JsonException or ArgumentException)
+                {
+                    LogPoison(result.TopicPartitionOffset.ToString(), error.GetType().Name, error.Message);
+                }
+            }
+        }
+    }
+
+    private ConsumeResult<string, byte[]>? TryConsume(IConsumer<string, byte[]> consumer, TimeSpan timeout)
+    {
+        try
+        {
+            return consumer.Consume(timeout);
         }
         catch (ConsumeException ex) when (!ex.Error.IsFatal && ex.InnerException is null)
         {
