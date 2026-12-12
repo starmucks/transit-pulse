@@ -42,6 +42,20 @@ public sealed class StopEventStore(NpgsqlDataSource dataSource)
     public async Task UpsertAsync(VehicleStopEvent stopEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stopEvent);
+        await UpsertManyAsync([stopEvent], cancellationToken);
+    }
+
+    /// <summary>Writes a group atomically. Repeated IDs retain their input order.</summary>
+    /// <param name="events">Events in delivery order. An empty group performs no database work.</param>
+    /// <param name="cancellationToken">Cancels the database calls.</param>
+    public async Task UpsertManyAsync(IReadOnlyList<VehicleStopEvent> events, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        if (events.Count == 0)
+        {
+            return;
+        }
+
         var upsertStartedAt = Stopwatch.GetTimestamp();
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         RecordDuration("open_connection", upsertStartedAt);
@@ -50,6 +64,22 @@ public sealed class StopEventStore(NpgsqlDataSource dataSource)
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         RecordDuration("begin_transaction", startedAt);
 
+        // Take locks in a consistent order across writers. OrderBy is stable for repeated IDs.
+        foreach (var item in events.OrderBy(e => e.Id, StringComparer.Ordinal))
+        {
+            await WriteAsync(connection, transaction, item, cancellationToken);
+        }
+
+        startedAt = Stopwatch.GetTimestamp();
+        await transaction.CommitAsync(cancellationToken);
+        RecordDuration("commit", startedAt);
+        RecordDuration(events.Count == 1 ? "upsert" : "batch_upsert", upsertStartedAt);
+    }
+
+    private async Task WriteAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        VehicleStopEvent stopEvent, CancellationToken cancellationToken)
+    {
+        long startedAt;
         // Serialize writers for this id: without it two concurrent delete+insert pairs can both miss and insert.
         await using (var takeLock = new NpgsqlCommand(
             "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))",
@@ -105,11 +135,6 @@ public sealed class StopEventStore(NpgsqlDataSource dataSource)
             await insert.ExecuteNonQueryAsync(cancellationToken);
             RecordDuration("insert", startedAt);
         }
-
-        startedAt = Stopwatch.GetTimestamp();
-        await transaction.CommitAsync(cancellationToken);
-        RecordDuration("commit", startedAt);
-        RecordDuration("upsert", upsertStartedAt);
     }
 
     private void RecordDuration(string operation, long startedAt) =>

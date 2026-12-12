@@ -47,6 +47,45 @@ public sealed class StopEventStoreTests(PostgresFixture postgres) : IClassFixtur
     }
 
     [Fact]
+    public async Task Failed_batch_restores_prior_rows_and_replay_keeps_the_last_occurrence()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new StopEventStore(database);
+        var first = Arrival(new DateTimeOffset(2026, 11, 5, 12, 0, 5, TimeSpan.Zero));
+        var updated = first with { At = first.At.AddSeconds(1) };
+        var other = first with { StopSequence = 2 };
+        await store.UpsertAsync(first, Ct);
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
+            store.UpsertManyAsync([updated, other with { DirectionId = 2 }], Ct));
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Equal((1, first.At), await CountAndAtAsync(database, first.Id));
+        await store.UpsertManyAsync([first, other, updated], Ct);
+        await store.UpsertManyAsync([first, other, updated], Ct);
+        Assert.Equal((1, updated.At), await CountAndAtAsync(database, first.Id));
+        Assert.Equal((1, other.At), await CountAndAtAsync(database, other.Id));
+    }
+
+    [Fact]
+    public async Task Concurrent_batches_with_opposite_input_order_keep_one_row_per_id()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new StopEventStore(database);
+        var first = Arrival(new DateTimeOffset(2026, 11, 5, 12, 0, 5, TimeSpan.Zero));
+        var other = first with { StopSequence = 2 };
+
+        await Task.WhenAll(
+            store.UpsertManyAsync([first, other], Ct),
+            store.UpsertManyAsync([other, first], Ct));
+
+        Assert.Equal((1, first.At), await CountAndAtAsync(database, first.Id));
+        Assert.Equal((1, other.At), await CountAndAtAsync(database, other.Id));
+    }
+
+    [Fact]
     public async Task Upsert_keeps_one_row_when_the_same_event_is_written_twice()
     {
         var database = await postgres.CreateDatabaseAsync();

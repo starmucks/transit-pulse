@@ -19,6 +19,9 @@
   Nullable `delay_sec` feeds `punctuality_by_route_day`; the sink may leave it null until events carry delay.
   The Worker exports `transitpulse.stop_events.write_duration` for the
   database operations and the complete upsert, from connection open through commit.
+  In the grouped-write experiment, `batch_upsert` measures a transaction with multiple events and `upsert`
+  measures a single event. Lock, delete and insert durations are per event. The store orders writes by
+  ID to acquire locks consistently and keeps the original delivery order for equal IDs.
   API stop-panel reads use `StopEventReader` (index `stop_events_feed_stop_at` on `(feed_id, stop_id, at DESC)`).
   Route and feed punctuality use `PunctualityReader` against the CAGG; missing days return zeros, not null.
   Feed rollups weight per-route averages by arrival counts.
