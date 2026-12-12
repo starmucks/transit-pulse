@@ -5,7 +5,7 @@
 **Updated:** 2026-12-12 · **Stage 8** · Observability and archive load baseline
 
 ## Сделано
-- **8.1.** Across six ×10 replays, position batches and grouped stop transactions cut mean time to zero lag from 103.32 s to 71.19 s. Backlog still grew. [Results](benchmarks.md#repeated-position-and-stop-write-experiments) · [Stage 8 plan](stages/stage-8.md)
+- **8.1.** Four ×10 browser runs measured p95 of 67.01–68.57 s in the baseline and 32.89–37.28 s with both Worker changes. Most delay accumulated before the Redis write. [Browser measurements](benchmarks.md#browser-delay-during-paced-replay) · [Stage 8 plan](stages/stage-8.md)
 - **Stage 7 complete.** Helsinki model forecasts are available on vehicle and stop cards. The archive demo compares three forecasts against the recorded arrival. [Acceptance](stages/stage-7.md#stage-acceptance) · [Release v0.7](https://github.com/starmucks/transit-pulse/releases/tag/v0.7)
 - **Stage 6 complete.** The published Release API matched 120 versioned forecasts with archived arrivals. [Acceptance evidence](stages/stage-6.md#stage-acceptance) · [Release v0.6](https://github.com/starmucks/transit-pulse/releases/tag/v0.6)
 - **6.7** API serves versioned ETA over internal gRPC with ONNX inference. [Stage 6 plan](stages/stage-6.md)
@@ -24,7 +24,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Measure [map latency](stages/stage-8.md#81-archive-replay-baseline) under load and check how the combined experiment affects backlog during sustained replay.
+1. Check sustained replay backlog before Redis and measure [live source-to-map latency](stages/stage-8.md#81-archive-replay-baseline) separately.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы

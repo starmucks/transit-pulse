@@ -1219,3 +1219,48 @@ health and SignalR checks.
 Even with both changes, peak sampled position lag reached 260,372 and
 250,077. The pipeline took another 39.91 s and 38.67 s after Ingestor
 exit to catch up. The connected throughput target remains open.
+
+### Browser delay during paced replay
+
+The [connected pipeline](#stage-8-connected-pipeline-replay) ran the same
+five-minute HSL archive at ×10. One Chrome 158 headless tab replaced the
+synthetic subscriber. The production web build used the default Helsinki
+camera, a 1280 × 800 viewport and a local background style without external
+tiles. The final subscription covered 24.89318–24.98882 E and
+60.15613–60.18586 N. Each run used a fresh browser profile, Redis,
+database copy, topics and consumer groups.
+
+The baseline used individual position INSERTs and one transaction per stop.
+The optimized Worker used position batches and grouped stop transactions from
+the [write comparison](#repeated-position-and-stop-write-experiments).
+Rows are in execution order.
+
+| Worker | Updates | Total p50 | Total p95 | Scheduled release to Redis p95 | Redis to browser p95 | API send to browser p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline 1 | 12,500 | 31.23 s | 68.57 s | 68.17 s | 499 ms | 11 ms |
+| Both changes 1 | 12,864 | 25.50 s | 37.28 s | 36.96 s | 637 ms | 5 ms |
+| Both changes 2 | 15,919 | 20.31 s | 32.89 s | 32.59 s | 519 ms | 8 ms |
+| Baseline 2 | 14,949 | 27.94 s | 67.01 s | 66.70 s | 521 ms | 7 ms |
+
+![Map update p95 by two-second interval of scheduled replay time](images/stage8-map-delay.png)
+
+Use the [browser capture instructions](../web/README.md#measuring-scheduled-replay-to-browser)
+with the Ingestor and browser on the same host. The scheduled release is
+`start + (ingestedAt - first) / speed`, using the first archived receive
+time and UTC start from the replay clock log. This includes delays if the
+Ingestor falls behind schedule. The endpoint is the accepted SignalR update
+before rendering. Redis time marks the start of the Worker write. The
+send-to-browser interval is part of Redis-to-browser time. Each percentile
+is computed independently.
+
+The capture covers the full run through one second after all groups caught
+up. It counts changed observations in accepted updates, omitting snapshots
+and repeats. The map can combine many upstream positions into one update.
+Sample counts therefore vary even with the same 365,163 input positions.
+The city comparison made four requests per run that returned HTTP 404 for
+Boston and Bergen punctuality on the Helsinki-only database. The Helsinki
+map remained connected and the dead-letter topics stayed empty.
+
+Both optimized runs reduced the delay before the Worker started writing to
+Redis. The backlog still grew during replay. The live C3 target uses
+source observation time and needs a separate live measurement.
