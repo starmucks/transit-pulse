@@ -33,7 +33,8 @@ position message needs trace context to connect its downstream spans.
   under the same ×10 workload.
 - [x] Compare batched and per-row Timescale position writes on the same input.
 - [x] Profile stop-event writes with both position write strategies at ×10.
-- [ ] Alternate the two strategies in repeated runs and compare full pipeline times.
+- [x] Alternate the two strategies in repeated runs and compare full pipeline times.
+- [x] Test grouped stop transactions for rollback, replay and full pipeline time.
 - [ ] Record the source-to-map latency in a live window and compare it with
   replay pipeline latency, using separate time origins for the two clocks.
 
@@ -53,6 +54,12 @@ about half the measured stop upsert time.
 [Worker timings](../benchmarks.md#worker-position-sink-profile) ·
 [Batch comparison](../benchmarks.md#batched-timescale-position-writes) ·
 [Stop-event profile](../benchmarks.md#stop-event-write-profile)
+
+In the [six-run comparison](../benchmarks.md#repeated-position-and-stop-write-experiments),
+mean time to zero lag was 103.32 s for the baseline, 94.26 s with position
+batches and 71.19 s with both changes. The combined experiment still took
+about 39 s to catch up after ingestion ended. Check map latency and
+backlog under sustained load before adopting the changes.
 
 For C2, report the measured raw and published rates against the ×10 targets
 of 15,000 records/s and 12,000 positions/s. Verify that backlog stays bounded

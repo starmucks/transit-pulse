@@ -1178,3 +1178,44 @@ on the full pipeline remains uncertain. Repeat alternating runs before
 adopting the change. A separate experiment can spread commit cost over
 small groups of stop events while preserving per-ID serialization and
 advancing Kafka offsets only after the transaction succeeds.
+
+### Repeated position and stop write experiments
+
+The next six connected ×10 replays used the same five-minute HSL input,
+fresh groups and topics, an empty Redis and a separate schedule copy per
+run. A used single position INSERTs. B used the 512-command position
+batches described above. G kept B's position writes and grouped up to
+16 stop events in one transaction. The table follows execution order.
+
+| Run | Positions caught up | Stops caught up | All groups caught up | Stop transactions | Stop commit time |
+|---|---:|---:|---:|---:|---:|
+| A1 | 105.32 s | 90.37 s | 105.32 s | 5,922 | 41.88 s |
+| B1 | 61.52 s | 94.73 s | 94.73 s | 5,922 | 41.58 s |
+| A2 | 101.33 s | 87.64 s | 101.33 s | 5,922 | 39.30 s |
+| B2 | 60.90 s | 93.79 s | 93.79 s | 5,922 | 41.34 s |
+| G1 | 58.02 s | 71.81 s | 71.81 s | 1,938 | 16.08 s |
+| G2 | 62.19 s | 70.57 s | 70.57 s | 1,808 | 15.02 s |
+
+Elapsed times start at Ingestor launch. Stop commit time sums successful
+PostgreSQL commits. Mean time to zero lag fell from 103.32 s in A to
+94.26 s in B and 71.19 s in G. The combined change saved 31% against A
+and 24% against B in this series. Two runs per configuration and a fixed
+order limit the comparison. The earlier batch regression remains relevant.
+
+In G the Worker polls without waiting after the first message. It stops
+at the batch limit, an empty poll or partition EOF. Each event still has
+its own lock, DELETE and INSERT. Stable ordering by ID preserves the last
+delivery for repeated IDs. The sink makes offsets eligible for commit
+after database success. Integration tests cover rollback, concurrent
+writers, replay after a database failure and an unreadable record.
+
+All six runs processed 365,163 input positions. Checksums of the ordered
+rows excluding `written_at` matched across runs for 36,364 warm positions
+and 5,922 stop events with distinct IDs. The Processor emitted 22 anomalies
+in the first five runs and 21 in the last. Each stored count matched its
+topic end offset. All dead-letter topics stayed empty and the API passed
+health and SignalR checks.
+
+Even with both changes, peak sampled position lag reached 260,372 and
+250,077. The pipeline took another 39.91 s and 38.67 s after Ingestor
+exit to catch up. The connected throughput target remains open.
