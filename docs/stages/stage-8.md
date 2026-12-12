@@ -32,6 +32,8 @@ position message needs trace context to connect its downstream spans.
 - [x] Profile Redis, Timescale and Kafka commits in the Worker position sink
   under the same ×10 workload.
 - [x] Compare batched and per-row Timescale position writes on the same input.
+- [x] Profile stop-event writes with both position write strategies at ×10.
+- [ ] Alternate the two strategies in repeated runs and compare full pipeline times.
 - [ ] Record the source-to-map latency in a live window and compare it with
   replay pipeline latency, using separate time origins for the two clocks.
 
@@ -44,11 +46,13 @@ can exercise the same replay commands with the same timestamps on a smaller inpu
 
 The connected runs test ingestion through storage, with one active SignalR
 viewport. [Connected pipeline results](../benchmarks.md#stage-8-connected-pipeline-replay)
-Batching shortened position writes. The stop-event group was last to catch
-up in that run, and the full pipeline took longer than in the per-row
-control. Profile the stop-event write path before adopting the batch
-variant. [Worker timings](../benchmarks.md#worker-position-sink-profile) ·
-[Batch comparison](../benchmarks.md#batched-timescale-position-writes)
+Batching shortened position writes in both comparisons. The stop-event
+group finished last in both batched runs. Total pipeline time increased
+in one comparison and decreased in the other. PostgreSQL commits took
+about half the measured stop upsert time.
+[Worker timings](../benchmarks.md#worker-position-sink-profile) ·
+[Batch comparison](../benchmarks.md#batched-timescale-position-writes) ·
+[Stop-event profile](../benchmarks.md#stop-event-write-profile)
 
 For C2, report the measured raw and published rates against the ×10 targets
 of 15,000 records/s and 12,000 positions/s. Verify that backlog stays bounded

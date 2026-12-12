@@ -1124,5 +1124,57 @@ difference was already present in the Processor's Kafka output.
 Batching reduced time in the position store by 66%. The stop-event group
 was last to catch up in the batched run, and the total drain took 22 s
 longer than in the control. These are individual local runs. The batch
-variant remains an experiment pending measurement of the stop-event sink
-under the same load.
+variant remains an experiment. The [stop-event profile](#stop-event-write-profile)
+below repeats the comparison.
+
+### Stop-event write profile
+
+The connected ×10 replay profiles the same `StopEventStore` against two
+position write strategies. The Worker exports
+`transitpulse.stop_events.write_duration` with an `operation` dimension
+for connection open, transaction begin, advisory lock, DELETE, INSERT,
+commit and the complete upsert. The durations include client-to-database
+round trips. The upsert total includes its individual operations and ends
+at commit. It excludes later Kafka commits and connection disposal.
+
+Each run uses its own copy of the imported GTFS database, fresh Kafka
+topics and groups, and an empty Redis. Samples of active PostgreSQL
+backends supplement the client timings. The advisory-lock query is also
+used by other sinks. These samples cover waits present at sampling time.
+
+| Measure | Per-row positions | Batched positions |
+|---|---:|---:|
+| Open connection | 0.046 s | 0.055 s |
+| Begin transaction | 0.020 s | 0.022 s |
+| Advisory lock call | 12.85 s | 13.96 s |
+| DELETE | 15.41 s | 16.90 s |
+| INSERT | 13.04 s | 14.65 s |
+| PostgreSQL commit | 41.70 s | 42.67 s |
+| Complete stop upserts | 83.44 s | 88.67 s |
+| Mean time per stop upsert | 14.09 ms | 14.97 ms |
+| Timescale position flushes | 67.92 s | 15.56 s |
+| Position group caught up | 107.87 s | 64.48 s |
+| Stop-event group caught up | 94.83 s | 97.45 s |
+| All four groups caught up | 107.87 s | 97.45 s |
+
+Use the final cumulative OTLP sums for operation totals and measure group
+times from Ingestor launch. The sinks run concurrently. Both runs processed
+365,163 input positions and persisted 36,364 warm positions, 5,922 stop
+events and 22 anomalies. Each stop operation had 5,922 measurements.
+The API passed health checks and streamed map updates in both runs. Both
+dead-letter topics stayed empty.
+
+Commit accounted for 50% and 48% of stop upsert time. In the batched run,
+the first two-second export showing all 36,364 Timescale positions also
+showed 2,913 completed stop upserts averaging 19.39 ms. The remaining
+3,009 averaged 10.70 ms. Other services also finished work during the
+replay, so this split cannot isolate database contention. Across 30 and
+28 snapshots of active PostgreSQL clients, no advisory lock wait appeared.
+Short waits could fall between samples.
+
+The batched run finished 10.42 s earlier here and 22 s later in the
+previous comparison. Position writes sped up both times, but the effect
+on the full pipeline remains uncertain. Repeat alternating runs before
+adopting the change. A separate experiment can spread commit cost over
+small groups of stop events while preserving per-ID serialization and
+advancing Kafka offsets only after the transaction succeeds.
