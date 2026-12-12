@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { MapVehicle, MapVehicleDelta } from '../map/types'
 import { noteLatencyDelta, type SegmentLatencyBuffers } from './noteLatencyDelta'
 import { SourceToMapLatencyBuffer } from './sourceToMapLatency'
@@ -51,6 +51,23 @@ function buffers(): SegmentLatencyBuffers {
 }
 
 describe('noteLatencyDelta', () => {
+  it('exports archived timestamps once even when the live window rejects their age', () => {
+    const b = buffers()
+    const last = new Map<string, string>()
+    const receive = vi.fn()
+    const now = Date.parse(t1) + 86_400_000
+    const update = delta({ updated: [vehicle('v1', t1, null, ingestedAt)] })
+
+    noteLatencyDelta(b, last, delta({ added: [vehicle('v1', t0)] }), now, receive)
+    noteLatencyDelta(b, last, update, now, receive)
+    noteLatencyDelta(b, last, update, now + 250, receive)
+
+    expect(b.total.size).toBe(0)
+    expect(receive).toHaveBeenCalledExactlyOnceWith({
+      ingestedMs: Date.parse(ingestedAt), redisMs: null, sentMs: null, receivedMs: now,
+    })
+  })
+
   it('does not sample Subscribe snapshot added vehicles', () => {
     const b = buffers()
     const last = new Map<string, string>()

@@ -35,6 +35,50 @@ Stage 3.8: open the app with `?bench=1` to sample source→map latency
 (`observedAt` → browser) on accepted SignalR updates. Method and numbers live in
 `docs/benchmarks.md`.
 
+### Measuring scheduled replay to browser
+
+For a paced archive run, open the live map with `?bench=1` before starting
+Ingestor. The live panel excludes observations older than 120 seconds.
+Capture the underlying accepted updates in the browser console instead.
+This listener keeps timestamps only. Snapshots and repeated observations
+do not produce samples.
+
+```js
+const samples = []
+const collect = ({ detail }) => samples.push(detail)
+window.addEventListener('transitpulse:latency', collect)
+```
+
+Wait for the Worker to catch up and the last deltas to arrive. Use the
+same host clock for the browser and the services. Paste the Ingestor log
+line containing `Replay clock: start=... first=... speed=...` when prompted.
+`first` is the archived receive time of the first record across all feeds.
+The speed must be positive. Speed zero has no replay schedule.
+
+```js
+window.removeEventListener('transitpulse:latency', collect)
+const [, start, first, speed] = prompt('Replay clock line').match(
+  /start=(\S+) first=(\S+) speed=(\S+)/,
+)
+const delays = samples
+  .filter(s => s.ingestedMs !== null)
+  .map(s => s.receivedMs - Date.parse(start) - (s.ingestedMs - Date.parse(first)) / Number(speed))
+  .sort((a, b) => a - b)
+function percentile(p) {
+  if (!delays.length) return null
+  const i = (delays.length - 1) * p
+  const lo = delays[Math.floor(i)]
+  return lo + (delays[Math.ceil(i)] - lo) * (i % 1)
+}
+console.table({ n: delays.length, missing: samples.length - delays.length,
+  p50Ms: percentile(0.5), p95Ms: percentile(0.95) })
+```
+
+The start is the scheduled release of a record. The endpoint is the
+browser's acceptance of a SignalR delta, before React and MapLibre paint.
+`redisMs` marks the start of the Worker Redis write and `sentMs` marks
+the API send. Optional timestamps are null when unavailable.
+
 ## Helsinki ETA replay
 
 Open **ETA replay** from the map or add `?replay=eta` to the URL. Select route 71

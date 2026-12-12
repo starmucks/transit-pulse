@@ -67,11 +67,19 @@ internal sealed partial class ReplaySource(
         var replay = options.Value;
         LogStarting(replay.From, replay.To, replay.Feeds, replay.Speed);
         var started = timeProvider.GetTimestamp();
+        var startedUtc = timeProvider.GetUtcNow();
         DateTimeOffset? first = null;
         long count = 0;
         await foreach (var record in ArchiveReader.ReadAsync(archive.Value.RootDirectory, replay.Feeds, replay.From, replay.To, cancellationToken))
         {
-            first ??= record.ReceivedAt;
+            if (first is null)
+            {
+                first = record.ReceivedAt;
+                if (replay.Speed > 0)
+                {
+                    LogClock(startedUtc, first.Value, replay.Speed);
+                }
+            }
             if (replay.Speed > 0)
             {
                 // The schedule is anchored to the first record: a slow stretch is caught up, not carried forward.
@@ -100,6 +108,9 @@ internal sealed partial class ReplaySource(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Replaying {From:O} to {To:O} of {Feeds} at speed {Speed} (0 = as fast as possible)")]
     private partial void LogStarting(DateTimeOffset from, DateTimeOffset to, IReadOnlyList<string> feeds, double speed);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Replay clock: start={Start:O} first={First:O} speed={Speed}")]
+    private partial void LogClock(DateTimeOffset start, DateTimeOffset first, double speed);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Replay finished: {Records} records in {Elapsed}, {Rate:F0} records/s; stopping")]
     private partial void LogFinished(long records, TimeSpan elapsed, double rate);
