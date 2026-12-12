@@ -1264,3 +1264,59 @@ map remained connected and the dead-letter topics stayed empty.
 Both optimized runs reduced the delay before the Worker started writing to
 Redis. The backlog still grew during replay. The live C3 target uses
 source observation time and needs a separate live measurement.
+
+### Position history and repeated Redis writes
+
+These six [browser replays](#browser-delay-during-paced-replay) kept the
+position batches and grouped stop transactions from the previous experiment.
+The control ran first and fourth. Runs two and three skipped only the
+Timescale position write in an isolated diagnostic build. Runs five and six
+kept history and sent the last accepted position per (feed, vehicle) within
+each Redis flush. All runs used the same thinning and flush intervals.
+
+| Run | Positions sent to Redis | Redis time | Position SQL time | Position group caught up | Browser updates | Browser p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Control 1 | 364,279 | 35.55 s | 18.61 s | 71.16 s | 15,867 | 37.07 s |
+| No history 1 | 364,279 | 40.84 s | — | 58.89 s | 16,263 | 24.25 s |
+| No history 2 | 364,279 | 39.15 s | — | 58.65 s | 19,774 | 21.76 s |
+| Control 2 | 364,279 | 34.43 s | 17.09 s | 69.13 s | 15,622 | 31.05 s |
+| Latest per vehicle 1 | 70,359 | 12.28 s | 19.01 s | 46.42 s | 10,676 | 20.59 s |
+| Latest per vehicle 2 | 80,544 | 12.53 s | 18.42 s | 46.44 s | 12,198 | 19.44 s |
+
+![Position write time and browser p95 for the three configurations](images/stage8-position-history.png)
+
+The Worker writes Redis first, then waits for Timescale before consuming
+more messages. A slower history write delays the next map update. Skipping
+history reduced delay in both comparisons but left over 21 s of browser
+p95 and discarded all 36,364 history rows. The bypass exists only in the
+benchmark setup.
+
+The first four runs sent three Redis commands per accepted position,
+updating the GEO index, attribute hash and expiry. Counting distinct
+feed and vehicle pairs within each flush showed that 77–82% of positions
+repeated a key. Client timers in the control measured 6.44–7.14 s building
+commands, 5.71–6.30 s in `Execute` and 21.95–22.10 s awaiting completion
+after dispatch. These last timings include network and client scheduling.
+The next deadline is set from the start of the previous flush. A long
+write can therefore trigger a flush after just one more message. In the
+control, 110 of 221 and 107 of 213 Redis flushes held one position.
+
+The latest-per-vehicle buffer keeps the full accepted update, including
+the ETA snapshot, until the Redis write succeeds. It preserves the
+independent history buffer and the existing Kafka commit order.
+The browser received fewer intermediate updates. With two runs per
+configuration and differing sets of visible updates, these percentiles
+describe the observed map experience in this replay only.
+
+Checksums matched for all 36,364 history rows in the four runs that kept
+history, and for all 5,922 stop events across the six runs, excluding
+`written_at`. Final Redis GEO scores and attributes for 1,295 vehicles
+matched control 2 in both latest-per-vehicle runs, excluding
+`redis_written_at`. The dead-letter topics stayed empty. No history 2
+received 21 anomalies and the other runs received 22, matching the
+Processor output in each case.
+
+The position group caught up at about 46 s with the new buffer. The
+stop-event group finished last at 70.55 s and 71.04 s. The next comparison
+should check sustained lag and the cadence of visible updates under
+normal load before adopting the change.

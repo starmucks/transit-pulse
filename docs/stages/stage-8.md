@@ -36,6 +36,7 @@ position message needs trace context to connect its downstream spans.
 - [x] Alternate the two strategies in repeated runs and compare full pipeline times.
 - [x] Test grouped stop transactions for rollback, replay and full pipeline time.
 - [x] Measure scheduled replay to browser delay under load for both Worker variants.
+- [x] Isolate the effect of position history writes and test one Redis update per vehicle per flush.
 - [ ] Record the source-to-map latency in a live window and compare it with
   replay pipeline latency, using separate time origins for the two clocks.
 
@@ -65,6 +66,11 @@ In four [browser runs](../benchmarks.md#browser-delay-during-paced-replay),
 scheduled release to browser p95 was 67.01–68.57 s in the baseline and
 32.89–37.28 s with both changes. The Redis write start to browser p95
 stayed below 0.64 s. Check backlog under sustained load before adoption.
+
+The [Redis experiment](../benchmarks.md#position-history-and-repeated-redis-writes)
+kept position history and reduced browser p95 from 31.05–37.07 s to
+19.44–20.59 s at ×10. The browser received fewer intermediate updates.
+Check the update cadence at normal speed and measure sustained backlog.
 
 For C2, report the measured raw and published rates against the ×10 targets
 of 15,000 records/s and 12,000 positions/s. Verify that backlog stays bounded
