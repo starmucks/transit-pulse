@@ -2,10 +2,10 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Updated:** 2026-12-12 · **Stage 8** · Observability and archive load baseline
+**Updated:** 2026-12-13 · **Stage 8** · Observability and archive load baseline
 
 ## Сделано
-- **8.1.** At ×1, both Worker variants had a median marker movement gap of 1.001 s. Scheduled release to render p95 was 1,008 ms in the control and 903 ms with the Redis buffer change. [Cadence](benchmarks.md#map-cadence-at-normal-replay-speed) · [×10 experiment](benchmarks.md#position-history-and-repeated-redis-writes)
+- **8.1.** The [peak hour at ×10](benchmarks.md#peak-hour-at-ten-times-speed) took 714.50 s to drain. Worker lag grew and C2 remains open. At ×1, both Worker variants had a median marker movement gap of 1.001 s. Scheduled release to render p95 was 1,008 ms in the control and 903 ms with the Redis buffer change. [Cadence](benchmarks.md#map-cadence-at-normal-replay-speed) · [×10 experiment](benchmarks.md#position-history-and-repeated-redis-writes)
 - **Stage 7 complete.** Helsinki model forecasts are available on vehicle and stop cards. The archive demo compares three forecasts against the recorded arrival. [Acceptance](stages/stage-7.md#stage-acceptance) · [Release v0.7](https://github.com/starmucks/transit-pulse/releases/tag/v0.7)
 - **Stage 6 complete.** The published Release API matched 120 versioned forecasts with archived arrivals. [Acceptance evidence](stages/stage-6.md#stage-acceptance) · [Release v0.6](https://github.com/starmucks/transit-pulse/releases/tag/v0.6)
 - **6.7** API serves versioned ETA over internal gRPC with ONNX inference. [Stage 6 plan](stages/stage-6.md)
@@ -24,7 +24,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Check sustained lag at ×10. Measure [live source-to-map latency](stages/stage-8.md#81-archive-replay-baseline) separately.
+1. Check three-city lag during a live weekday peak and measure [live source-to-map latency](stages/stage-8.md#81-archive-replay-baseline).
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы

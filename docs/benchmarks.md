@@ -1317,8 +1317,8 @@ received 21 anomalies and the other runs received 22, matching the
 Processor output in each case.
 
 The position group caught up at about 46 s with the new buffer. The
-stop-event group finished last at 70.55 s and 71.04 s. Sustained lag
-remains to be checked before adoption.
+stop-event group finished last at 70.55 s and 71.04 s. The [full hour](#peak-hour-at-ten-times-speed)
+shows how the backlog grows under sustained load.
 
 ### Map cadence at normal replay speed
 
@@ -1363,3 +1363,45 @@ write timestamps. All consumer groups caught up and both dead-letter
 topics stayed empty. The Processor emitted one anomaly in the control
 and two in the second run. Each reached storage. The comparison panel
 again received four HTTP 404 responses per run for the two unloaded cities.
+
+### Peak hour at ten times speed
+
+Repeat the [browser setup](#browser-delay-during-paced-replay) with the
+[connected pipeline sampling steps](#sampling-and-reproduction). Extend
+the HSL window to 2026-11-04 06:00–07:00 UTC, set replay speed to 10 and
+load the 2026-11-03T1433Z GTFS snapshot. This single run used the
+experimental Worker at `cbc1143` with local Redis flush logging, batched
+position inserts, grouped stop transactions and the latest accepted
+position per vehicle per Redis flush. Position history stayed enabled.
+
+| Measure | Observed | C2 target |
+|---|---:|---:|
+| Input records over 360.005 s | 5,579,194 · 15,498/s | ≥ 15,000/s |
+| Published positions over 360.005 s | 4,293,983 · 11,928/s | ≥ 12,000/s |
+| Published positions over 362.30 s including startup and exit | 11,852/s | |
+| Published positions in the central 5–95% interval | 11,956/s | |
+
+The final raw topic offset matched the Ingestor count. After filtering,
+this hour contains 26,017 fewer positions than the 4,320,000 needed to
+average 12,000/s over exactly six minutes. A denser input is needed to
+test that rate at ×10. The Worker also fell behind at the observed rate.
+
+![Kafka lag for the Processor and Worker during and after replay](images/stage8-peak-hour.png)
+
+| Consumer | Peak sampled lag | Lag at Ingestor exit | Final offset reached (s from launch) |
+|---|---:|---:|---:|
+| Processor | 128,905 | 46,529 | 365.73 |
+| Worker positions | 956,202 | 937,765 | 406.71 |
+| Worker stop events | 49,931 | 49,931 | 714.50 |
+| Worker anomalies | 9 | 0 | 362.30 |
+
+All four groups reached zero lag 352.20 s after Ingestor exit. The
+dead-letter topic was empty and API health passed. Storage contained
+420,342 history rows and 200 anomalies. Two stop IDs appeared twice
+among 71,606 Kafka messages. The set of 71,604 distinct IDs matched
+the database exactly.
+
+Scheduled release to browser p95 reached 85.62 s across 33,785 accepted
+updates. This measures replay delay only. The comparison panel received
+four HTTP 404 responses for the two unloaded cities. C2 remains open,
+including the separate weekday peak check with all three live feeds.
