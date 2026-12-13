@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using StackExchange.Redis;
 using TransitPulse.Domain;
@@ -76,6 +77,7 @@ public sealed class VehicleGeoStore : IVehicleGeoStore
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        var t0 = Stopwatch.GetTimestamp();
         var writtenAt = _time.GetUtcNow().UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
         var batch = _database.CreateBatch();
         var pending = new List<Task>(positions.Count * 3);
@@ -121,7 +123,12 @@ public sealed class VehicleGeoStore : IVehicleGeoStore
             pending.Add(batch.KeyExpireAsync(attrKey, _attributeTtl));
         }
 
+        var t1 = Stopwatch.GetTimestamp();
         batch.Execute();
+        var t2 = Stopwatch.GetTimestamp();
         await Task.WhenAll(pending);
+        var t3 = Stopwatch.GetTimestamp();
+        var distinct = positions.DistinctBy(x => (x.Position.FeedId,x.Position.VehicleId)).Count();
+        Console.WriteLine($"HOT {positions.Count} {distinct} {Stopwatch.GetElapsedTime(t0,t1).Ticks} {Stopwatch.GetElapsedTime(t1,t2).Ticks} {Stopwatch.GetElapsedTime(t2,t3).Ticks}");
     }
 }
