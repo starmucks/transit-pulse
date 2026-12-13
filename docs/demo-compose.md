@@ -40,6 +40,23 @@ docker compose -f deploy/demo/docker-compose.yml --env-file deploy/demo/.env up 
    on the replayed tram-9 hour (`Schedule__ServiceDate=2026-11-04`).
 4. Optional latency bench: [http://localhost:8080/?bench=1](http://localhost:8080/?bench=1).
 
+## Public service status
+
+Select **Status** on the map or open [the status page](http://localhost:8080/status).
+Keep the map open in another tab to generate updates. The standard demo
+serves this page without the optional telemetry container. The status tab
+does not create its own SignalR subscription.
+
+The API badge reflects `/health`, including database and cache checks.
+It cannot verify source freshness, Kafka backlog or the Worker. A healthy
+API can serve a quiet map when replay ends. The chart counts changes
+sent to subscribed views, so moving a viewport or opening another map
+can change the rate. Update errors count failures in map ticks.
+
+The page polls every five seconds while visible. If a request fails,
+its figures disappear until the next successful check. Do not expose
+Grafana or the OTLP receiver through the public proxy.
+
 ## Local replay dashboard
 
 After preparing the fixture and web build, use this command instead of the

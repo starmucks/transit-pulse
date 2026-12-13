@@ -105,7 +105,7 @@ public sealed class MapDeltaTickerTests
             registry,
             viewport,
             hub,
-            new MapDeltaMetrics(_metricsServices.GetRequiredService<IMeterFactory>()),
+            new MapDeltaMetrics(_metricsServices.GetRequiredService<IMeterFactory>(), TimeProvider.System),
             new FakeTimeProvider(_at),
             NullLogger<MapDeltaTicker>.Instance);
 

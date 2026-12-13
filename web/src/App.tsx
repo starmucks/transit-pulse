@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react'
 import { DEFAULT_FEED_ID, feedIdFromSearch } from './map/cities'
 import { EtaReplayMap } from './map/EtaReplayMap'
 import { LiveMap } from './map/LiveMap'
+import { StatusPage } from './StatusPage'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -40,7 +41,8 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      {new URLSearchParams(window.location.search).get('replay') === 'eta'
+      {['/status', '/status/'].includes(window.location.pathname) ? <StatusPage />
+        : new URLSearchParams(window.location.search).get('replay') === 'eta'
         ? <EtaReplayMap />
         : <LiveMap feedId={feedId} onFeedChange={onFeedChange} />}
     </QueryClientProvider>

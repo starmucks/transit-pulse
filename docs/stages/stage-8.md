@@ -97,7 +97,7 @@ timestamps for replay measurements.
   and map activity.
 - [x] Verify a trace across the Ingestor, Kafka and downstream services.
   Exercise one failure and verify the corresponding dashboard and alert.
-- [ ] Publish a health view suitable for the public demo.
+- [x] Provide a health view in the demo web build. Verify the public URL during deployment in 8.4.
 
 The [Grafana dashboard](../../deploy/demo/replay.json) received metrics
 from all four Release processes through the local telemetry container.
@@ -140,6 +140,17 @@ One trace contained one Redis flush, 48 failed Timescale attempts and a
 successful retry. All writes had the same buffer parent. The replay reused
 the database, so a successful retry may encounter an existing row.
 
+### Public service status
+
+The [status page](../demo-compose.md#public-service-status) ran without
+Grafana during an HSL replay at ×2 using the Release API and the production
+web build. With one subscribed map, a 60-second sample contained 17,636
+vehicle changes and zero failed map ticks. Headless Chrome checked widths
+of 320, 375 and 1,080 pixels. Blocking both requests hid the previous
+values and restoring access resumed updates without a reload.
+
+![Map API health and one minute of activity](../images/stage8-status.png)
+
 ## 8.3 API and SignalR load
 
 - [ ] Run k6 scenarios for map viewport subscriptions and representative API
@@ -157,5 +168,5 @@ the database, so a successful retry may encounter an existing row.
 ## Stage acceptance
 
 - [ ] Publish throughput, lag and latency results with inputs and reproduction steps.
-- [ ] Show the health dashboard and the distributed trace.
+- [x] Show the health dashboard and the distributed trace locally.
 - [ ] Verify the production-shaped Compose deployment and the Helm CI run.

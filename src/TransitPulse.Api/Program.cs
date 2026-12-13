@@ -59,6 +59,11 @@ if (app.Services.GetService<OnnxEtaModel>() is not null)
 
 app.MapOpenApi();
 app.MapHealthChecks("/health");
+app.MapGet("/api/v1/map/activity", (MapDeltaMetrics metrics, MapSubscriptionRegistry registry, HttpResponse response) =>
+{
+    response.Headers.CacheControl = "no-store";
+    return metrics.Activity.Read(registry.Count);
+});
 app.MapCatalogueEndpoints();
 app.MapRealtimeEndpoints();
 app.MapIncidentEndpoints();

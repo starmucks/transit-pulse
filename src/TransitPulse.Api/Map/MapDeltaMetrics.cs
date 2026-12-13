@@ -8,14 +8,17 @@ public sealed class MapDeltaMetrics
     /// <summary>Meter name shared with the rest of the API process.</summary>
     public const string MeterName = "TransitPulse.Api.Map";
 
+    internal MapActivity Activity { get; }
+
     private readonly UpDownCounter<int> _subscribers;
     private readonly Counter<long> _deltaVehicles;
     private readonly Counter<long> _truncations;
     private readonly Counter<long> _redisErrors;
 
     /// <summary>Creates instruments on <paramref name="meterFactory"/>.</summary>
-    public MapDeltaMetrics(IMeterFactory meterFactory)
+    public MapDeltaMetrics(IMeterFactory meterFactory, TimeProvider time)
     {
+        Activity = new MapActivity(time);
         var meter = meterFactory.Create(MeterName);
         _subscribers = meter.CreateUpDownCounter<int>("transitpulse_map_subscribers", description: "Active map subscriptions.");
         _deltaVehicles = meter.CreateCounter<long>(
@@ -36,12 +39,20 @@ public sealed class MapDeltaMetrics
     public void SubscriptionRemoved() => _subscribers.Add(-1);
 
     /// <summary>Records the size of one delta frame.</summary>
-    public void DeltaPublished(int added, int updated, int removed) =>
-        _deltaVehicles.Add(added + updated + removed);
+    public void DeltaPublished(int added, int updated, int removed)
+    {
+        var changes = added + updated + removed;
+        _deltaVehicles.Add(changes);
+        Activity.Record(changes);
+    }
 
     /// <summary>Records a truncated viewport result.</summary>
     public void Truncated() => _truncations.Add(1);
 
     /// <summary>Records a Redis failure on the tick path.</summary>
-    public void RedisError() => _redisErrors.Add(1);
+    public void RedisError()
+    {
+        _redisErrors.Add(1);
+        Activity.Record(0, failed: true);
+    }
 }

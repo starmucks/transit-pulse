@@ -376,6 +376,7 @@ export function LiveMap({
             Incidents
           </button>
           <a className="city-switcher-btn" href="?replay=eta">ETA replay</a>
+          <a className="city-switcher-btn" href="/status" target="_blank" rel="noopener">Status ↗</a>
         </div>
         <p className="tagline">{tagline}</p>
         <p className={`status status-${status}`} aria-live="polite">
