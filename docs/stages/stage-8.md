@@ -20,8 +20,9 @@ at ingestion, `transitpulse.processor.lag` and
 `transitpulse.processor.lag_time` in the Processor,
 `transitpulse.worker.positions_lag_time` at storage and
 `transitpulse_map_subscribers` in the API. The API exposes `/health`.
-The demo Compose stack needs an OTLP destination, and the initial Kafka
-position message needs trace context to connect its downstream spans.
+The optional [local dashboard](../demo-compose.md#local-replay-dashboard)
+receives OTLP. The initial Kafka position message still needs trace context
+to connect its downstream spans.
 
 ## 8.1 Archive replay baseline
 
@@ -91,12 +92,23 @@ timestamps for replay measurements.
 
 ## 8.2 Telemetry and health dashboard
 
-- [ ] Capture telemetry from a local replay with the four deployable services.
+- [x] Capture telemetry from a local replay with the four deployable services.
   Graph feed rate, normalized positions, consumer lag, Worker write errors
   and map activity.
 - [ ] Verify a trace across the Ingestor, Kafka and downstream services.
   Exercise one failure and verify the corresponding dashboard and alert.
 - [ ] Publish a health view suitable for the public demo.
+
+The [Grafana dashboard](../../deploy/demo/replay.json) received metrics
+from all four Release processes through the local telemetry container.
+The capture used the full HSL feed on 2026-11-04 from 06:00 to 06:05 UTC
+at ×5 and one Chrome viewport. The Ingestor read 470,504 records and
+published 365,163 positions. It exited after 62.71 s. All four consumer
+groups reached zero committed lag after 144.68 s. The dead-letter topic
+was empty. All eight queries returned data. No write failures were
+recorded. Failure injection and alert verification remain open.
+
+![Local Grafana replay with one map subscription](../images/stage8-replay-dashboard.png)
 
 ## 8.3 API and SignalR load
 

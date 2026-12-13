@@ -1,0 +1,48 @@
+# Local only. Merge after docker-compose.yml.
+x-ready: &ready
+  telemetry:
+    condition: service_healthy
+
+x-export: &export
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_METRIC_EXPORT_INTERVAL: "5000"
+
+services:
+  telemetry:
+    image: grafana/otel-lgtm:0.11.10
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 3s
+      timeout: 2s
+      retries: 40
+    ports:
+      - "127.0.0.1:13000:3000"
+    volumes:
+      - ./dashboards.yml:/otel-lgtm/grafana/conf/provisioning/dashboards/transitpulse.yaml:ro
+      - ./replay.json:/otel-lgtm/replay.json:ro
+
+  ingestor:
+    depends_on: *ready
+    environment:
+      <<: *export
+      OTEL_SERVICE_NAME: TransitPulse.Ingestor
+  processor:
+    depends_on: *ready
+    environment:
+      <<: *export
+      OTEL_SERVICE_NAME: TransitPulse.Processor
+  worker:
+    depends_on: *ready
+    environment:
+      <<: *export
+      OTEL_SERVICE_NAME: TransitPulse.Worker
+  api:
+    depends_on: *ready
+    environment:
+      <<: *export
+      OTEL_SERVICE_NAME: TransitPulse.Api

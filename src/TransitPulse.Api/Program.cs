@@ -12,6 +12,7 @@ using TransitPulse.Infrastructure.StopEvents;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+builder.Services.AddOpenTelemetry().WithMetrics(metrics => metrics.AddMeter(MapDeltaMetrics.MeterName));
 // Connection string ConnectionStrings:transitpulse from the AppHost; adds Npgsql health check, traces and metrics.
 builder.AddNpgsqlDataSource("transitpulse");
 // Registers IDistributedCache on the AppHost Redis resource; HybridCache uses it as L2 automatically.

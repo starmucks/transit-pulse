@@ -1,0 +1,71 @@
+{
+  "uid": "transitpulse-replay",
+  "title": "Transit Pulse replay",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {"from": "now-5m", "to": "now"},
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Feed and normalized positions",
+      "description": "Input and normalized output before Kafka delivery. Rates use a 30 second window.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
+      "targets": [
+        {"refId": "A", "interval": "5s", "expr": "sum by (feed_id) (rate(transitpulse_feed_records_total{job=\"TransitPulse.Ingestor\"}[30s]))", "legendFormat": "{{feed_id}} records"},
+        {"refId": "B", "interval": "5s", "expr": "sum by (feed_id) (rate(transitpulse_positions_accepted_total{job=\"TransitPulse.Ingestor\"}[30s]))", "legendFormat": "{{feed_id}} accepted"}
+      ]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Unread Kafka positions",
+      "description": "Sum of unread messages across assigned partitions. Committed offset lag also includes processed messages awaiting commit.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {"refId": "A", "interval": "5s", "expr": "sum(last_over_time(transitpulse_processor_lag{job=\"TransitPulse.Processor\"}[15s]))", "legendFormat": "Processor"}
+      ]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "Position history writes",
+      "description": "Thinned positions persisted per second over the last 30 seconds.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
+      "targets": [
+        {"refId": "A", "interval": "5s", "expr": "sum(rate(transitpulse_worker_positions_written_total{job=\"TransitPulse.Worker\"}[30s]))", "legendFormat": "TimescaleDB"}
+      ]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "Position write failures since Worker start",
+      "description": "Cumulative failures. Missing error counters show zero only while the Worker exports its history counter. A gap means no recent samples.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {"refId": "A", "interval": "5s", "expr": "sum(last_over_time(transitpulse_worker_positions_postgres_errors_total{job=\"TransitPulse.Worker\"}[15s])) or (0 * sum(last_over_time(transitpulse_worker_positions_written_total{job=\"TransitPulse.Worker\"}[15s])))", "legendFormat": "TimescaleDB"},
+        {"refId": "B", "interval": "5s", "expr": "sum(last_over_time(transitpulse_worker_positions_redis_errors_total{job=\"TransitPulse.Worker\"}[15s])) or (0 * sum(last_over_time(transitpulse_worker_positions_written_total{job=\"TransitPulse.Worker\"}[15s])))", "legendFormat": "Redis"}
+      ]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Active map subscriptions",
+      "description": "Active viewport subscriptions. Open the map to start sampling.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {"refId": "A", "interval": "5s", "expr": "sum(last_over_time(transitpulse_map_subscribers{job=\"TransitPulse.Api\"}[15s]))", "legendFormat": "SignalR"}
+      ]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Vehicles in map updates",
+      "description": "Vehicles added, updated or removed per second across subscriptions. Multiple viewers can receive the same vehicle.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
+      "targets": [
+        {"refId": "A", "interval": "5s", "expr": "sum(rate(transitpulse_map_delta_vehicles_total{job=\"TransitPulse.Api\"}[30s]))", "legendFormat": "SignalR"}
+      ]
+    }
+  ]
+}
