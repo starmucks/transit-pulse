@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using Confluent.Kafka;
 using Microsoft.Extensions.Options;
 using TransitPulse.Domain;
+using TransitPulse.Infrastructure.Kafka;
 
 namespace TransitPulse.Processor.Kafka;
 
@@ -28,6 +30,7 @@ internal sealed partial class PositionConsumer(
     TimeProvider timeProvider,
     ILogger<PositionConsumer> logger) : BackgroundService
 {
+    private static readonly ActivitySource _traces = new("TransitPulse.Processor");
     private static readonly TimeSpan _lagInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _progressInterval = TimeSpan.FromMinutes(1);
 
@@ -141,6 +144,7 @@ internal sealed partial class PositionConsumer(
 
     private void Handle(ConsumeResult<string, byte[]> result, IProducer<string, byte[]> producer, CancellationToken stopping)
     {
+        using var trace = PositionTrace.Consume(_traces, "position process", result);
         var partition = result.Partition.Value;
         if (!_partitions.TryGetValue(partition, out var state))
         {
@@ -167,6 +171,7 @@ internal sealed partial class PositionConsumer(
         }
 
         _bunchingEvents.Clear();
+        trace?.SetTag("transitpulse.verdict", processed.Verdict.ToString());
         metrics.Message(processed.Verdict, LagSeconds(result.Message.Timestamp));
         if (processed.Trip is { } found)
         {
@@ -187,7 +192,7 @@ internal sealed partial class PositionConsumer(
         {
             var position = processed.Position
                 ?? throw new InvalidOperationException("An accepted position did not produce an enriched value.");
-            Publish(_options.OutputTopic, ForOutput(result.Message, position), producer, stopping);
+            Publish(_options.OutputTopic, ForOutput(result.Message, position, trace), producer, stopping);
             var receivedAt = ReceivedAt(result.Message.Timestamp);
             if (processed is { Run: { } run, Route: { Status: RouteMatchStatus.OnRoute } route })
             {
@@ -293,12 +298,12 @@ internal sealed partial class PositionConsumer(
     }
 
     // The client accepts only a writer's time or none: passing on a time the broker stamped makes every Produce throw.
-    private static Message<string, byte[]> ForOutput(Message<string, byte[]> input, EnrichedPosition position) => new()
+    private static Message<string, byte[]> ForOutput(Message<string, byte[]> input, EnrichedPosition position, Activity? trace) => new()
     {
         Key = input.Key,
         Value = EnrichedPositionMessage.Value(position),
         Timestamp = input.Timestamp.Type == TimestampType.CreateTime ? input.Timestamp : Timestamp.Default,
-        Headers = input.Headers,
+        Headers = PositionTrace.Forward(input.Headers, trace),
     };
 
     private double? LagSeconds(Timestamp written) => written.Type == TimestampType.NotAvailable

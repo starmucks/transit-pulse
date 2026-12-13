@@ -24,6 +24,7 @@ services:
       - "127.0.0.1:13000:3000"
     volumes:
       - ./dashboards.yml:/otel-lgtm/grafana/conf/provisioning/dashboards/transitpulse.yaml:ro
+      - ./alerts.yml:/otel-lgtm/grafana/conf/provisioning/alerting/transitpulse.yaml:ro
       - ./replay.json:/otel-lgtm/replay.json:ro
 
   ingestor:
@@ -31,6 +32,7 @@ services:
     environment:
       <<: *export
       OTEL_SERVICE_NAME: TransitPulse.Ingestor
+      Kafka__TraceEvery: "1000"
   processor:
     depends_on: *ready
     environment:

@@ -27,6 +27,10 @@ internal sealed partial class PositionSink(
     PositionSinkMetrics metrics,
     ILogger<PositionSink> logger) : BackgroundService
 {
+    private static readonly ActivitySource _traces = new("TransitPulse.Worker");
+    // Match each buffer's lifetime, including retries. Never keep Activity.Current across messages.
+    private readonly List<ActivityContext> _hotTraces = [];
+    private readonly List<ActivityContext> _warmTraces = [];
     private static readonly TimeSpan _pollTimeout = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan _flushRetryDelay = TimeSpan.FromMilliseconds(200);
 
@@ -69,6 +73,7 @@ internal sealed partial class PositionSink(
                     var result = TryConsume(consumer);
                     if (result is { IsPartitionEOF: false })
                     {
+                        using var trace = PositionTrace.Consume(_traces, "position buffer", result);
                         RecordLag(result);
                         try
                         {
@@ -81,12 +86,20 @@ internal sealed partial class PositionSink(
                             if (hotThinner.ShouldKeep(feedId, vehicleId, observedAt))
                             {
                                 hotBuffer.Add(enriched);
+                                if (trace is not null)
+                                {
+                                    _hotTraces.Add(trace.Context);
+                                }
                                 hotThinner.Record(feedId, vehicleId, observedAt);
                             }
 
                             if (warmThinner.ShouldKeep(feedId, vehicleId, observedAt))
                             {
                                 warmBuffer.Add(enriched);
+                                if (trace is not null)
+                                {
+                                    _warmTraces.Add(trace.Context);
+                                }
                                 warmThinner.Record(feedId, vehicleId, observedAt);
                             }
                             else
@@ -96,6 +109,7 @@ internal sealed partial class PositionSink(
                         }
                         catch (Exception ex) when (ex is JsonException or ArgumentException)
                         {
+                            trace?.SetStatus(ActivityStatusCode.Error, "Invalid enriched position");
                             LogPoison(result.TopicPartitionOffset.ToString(), ex.GetType().Name, ex.Message);
                         }
 
@@ -135,6 +149,31 @@ internal sealed partial class PositionSink(
         }
     }
 
+    private static void TraceFlush(List<ActivityContext> parents, string name, DateTimeOffset start, int count, Exception? error = null)
+    {
+        if (parents.Count == 0)
+        {
+            return;
+        }
+
+        var end = DateTime.UtcNow;
+        foreach (var parent in parents)
+        {
+            using var span = _traces.StartActivity(name, ActivityKind.Client, parent, startTime: start);
+            span?.SetEndTime(end);
+            span?.SetTag("transitpulse.batch.size", count);
+            if (error is not null)
+            {
+                span?.SetStatus(ActivityStatusCode.Error, error.GetType().Name);
+            }
+        }
+
+        if (error is null)
+        {
+            parents.Clear();
+        }
+    }
+
     private async Task<bool> TryFlushAsync(
         List<EnrichedPosition> warmBuffer,
         List<EnrichedPosition> hotBuffer,
@@ -149,18 +188,21 @@ internal sealed partial class PositionSink(
         if (hotBuffer.Count > 0)
         {
             var startedAt = Stopwatch.GetTimestamp();
+            var start = _hotTraces.Count == 0 ? default : DateTimeOffset.UtcNow;
             try
             {
                 await geoStore.UpsertManyAsync(hotBuffer, stopping);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                TraceFlush(_hotTraces, "redis flush", start, hotBuffer.Count, ex);
                 metrics.RedisError();
                 LogFlushFailed("redis", ex.GetType().Name, ex.Message);
                 return false;
             }
 
             metrics.Flushed("redis_flush", hotBuffer.Count, startedAt);
+            TraceFlush(_hotTraces, "redis flush", start, hotBuffer.Count);
             hotBuffer.Clear();
         }
 
@@ -168,12 +210,14 @@ internal sealed partial class PositionSink(
         if (warmCount > 0)
         {
             var startedAt = Stopwatch.GetTimestamp();
+            var start = _warmTraces.Count == 0 ? default : DateTimeOffset.UtcNow;
             try
             {
                 await positionStore.InsertManyAsync(warmBuffer, stopping);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                TraceFlush(_warmTraces, "timescale flush", start, warmCount, ex);
                 metrics.PostgresError();
                 LogFlushFailed("postgres", ex.GetType().Name, ex.Message);
                 return false;
@@ -181,6 +225,7 @@ internal sealed partial class PositionSink(
 
             metrics.Flushed("timescale_flush", warmCount, startedAt);
             metrics.Written(warmCount);
+            TraceFlush(_warmTraces, "timescale flush", start, warmCount);
             warmBuffer.Clear();
         }
 

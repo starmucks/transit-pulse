@@ -75,6 +75,54 @@ telemetry container discards the captured data. Stop with both files.
 docker compose @demo down
 ```
 
+### Trace a position
+
+Open Grafana Explore, select Tempo and run this TraceQL query over the
+replay interval. Allow time for the Worker to drain and export its spans.
+
+```traceql
+{ name = "timescale flush" }
+```
+
+The telemetry override sets `Kafka__TraceEvery=1000` on Ingestor. This
+samples the first position and every thousandth thereafter. The default
+is zero. Use 1 only for a short diagnostic slice. Each sampled position
+carries a W3C `traceparent` Kafka header. The payload and key stay unchanged.
+
+1. `position enqueue` measures serialization and submission to the local
+   Kafka producer. Broker acknowledgement happens asynchronously.
+2. `position process` records the raw topic, partition, offset and verdict.
+   Only accepted positions continue to the enriched topic.
+3. `position buffer` records the enriched topic, partition and offset.
+   Thinning can omit either write. The gap before this span includes
+   waiting in Kafka and any Worker backlog.
+4. `redis flush` and `timescale flush` measure the entire shared batch for
+   each sampled member. Avoid summing these spans across positions.
+   A failed batch retains its sampled parents until the next attempt.
+   Search for `{ name = "timescale flush" && status = error }` to find retries.
+
+### Inspect a write failure
+
+The [local rule](../deploy/demo/alerts.yml) checks the combined Redis
+and TimescaleDB position failure counters every ten seconds. It compares
+the latest samples with those 30 seconds earlier, using a 15 second
+freshness window. An absent baseline counts as zero. A restarted Worker
+can reset counters and a telemetry gap can hide or retrigger a failure.
+This rule detects new write failures, not Worker availability.
+
+In an isolated, disposable replay database only, add the following
+constraint before starting ingestion. Wait for the red annotation on
+panel 4 and then remove the constraint. Existing rows are left in place.
+
+```sql
+ALTER TABLE public.vehicle_positions ADD CONSTRAINT trace_test_block CHECK (false) NOT VALID;
+-- After observing the failure
+ALTER TABLE public.vehicle_positions DROP CONSTRAINT trace_test_block;
+```
+
+Confirm that writes resume, the counter flattens and the panel shows a
+green recovery annotation. The demo configures no external contact point.
+
 ## Stop (billing → 0 on a paid host)
 
 ```powershell
