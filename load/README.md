@@ -1,0 +1,38 @@
+# Map and API load
+
+Use k6 1.4.2 with a local [demo stack](../docs/demo-compose.md). Wait for
+the HSL schedule to load and start the run while vehicles are moving in
+central Helsinki. Keep the replay active throughout the run. The committed
+tram fixture can exercise the protocol. It has much less traffic than the
+full HSL archive used for the [measurements](../docs/benchmarks.md#map-and-api-load).
+
+From the repository root in PowerShell, run one 30-second step.
+
+```powershell
+k6 run --no-usage-report -e BASE_URL=http://127.0.0.1:8080 -e MAPS=10 -e READERS=3 load/map.js
+```
+
+Use the origin without a trailing slash. The default is the local demo
+with one map and one API reader. Set both counts to positive integers.
+For the direct API baseline, point the origin at Kestrel. To save raw
+metrics locally, add `--summary-export results.local.json` before the script.
+
+- Each map opens one WebSocket, performs the SignalR JSON handshake and
+  calls `Subscribe` with the Helsinki viewport used in the browser benchmark.
+  It sends a ping every ten seconds. This bypasses HTTP negotiation,
+  rendering and reconnects. Only nonempty `vehicleDelta` messages matching
+  the acknowledged generation count.
+- Each independent reader cycles through route 1009 shapes, stop 1020453
+  events since the archive start and HSL incidents. Each response must be
+  a JSON array with status 200. Empty lists are valid. Readers wait one
+  second after each response, so throughput falls as requests slow down.
+- The run fails on failed checks, failed HTTP requests or missing map
+  sessions. A quiet viewport can fail the first-update check. Inspect
+  replay progress before interpreting a failure as saturation.
+
+`map_first_ms` measures connection start to first matching update.
+`map_gap_ms` pools intervals between matching updates on each socket.
+A gap includes periods without changes. `map_frames` counts those updates
+across clients. `api_read_ms` measures HTTP send, wait and receive time.
+These timings exclude source age and browser rendering. Keep the
+subscription count separate from the number of HTTP readers.

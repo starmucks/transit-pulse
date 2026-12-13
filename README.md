@@ -6,6 +6,10 @@ Real-time public transport monitoring on open data from Helsinki (HSL), Bergen (
 
 Stage 7 brings versioned next-stop arrival predictions to the Helsinki map. The public demo is designed to run on demand with archive replay. [Stage 7 acceptance](docs/stages/stage-7.md#stage-acceptance) · [ETA results](docs/stages/stage-6.md#published-helsinki-holdout-results) · [Architecture decision](docs/adr/0016-run-the-public-demo-on-demand-with-archive-replay.md) · [Project progress](docs/progress.md)
 
+The [local k6 run](docs/benchmarks.md#map-and-api-load) reached 60 concurrent
+map subscriptions and 20 HTTP readers. At that step HTTP p95 was 49 ms
+and the p95 interval between map updates was 1.19 s.
+
 ## What works today
 
 - **ETA replay** compares the trained model, HSL Trip Updates and schedule plus delay for one archived vehicle. [Run the replay](web/README.md#helsinki-eta-replay)
