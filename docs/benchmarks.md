@@ -1317,6 +1317,49 @@ received 21 anomalies and the other runs received 22, matching the
 Processor output in each case.
 
 The position group caught up at about 46 s with the new buffer. The
-stop-event group finished last at 70.55 s and 71.04 s. The next comparison
-should check sustained lag and the cadence of visible updates under
-normal load before adopting the change.
+stop-event group finished last at 70.55 s and 71.04 s. Sustained lag
+remains to be checked before adoption.
+
+### Map cadence at normal replay speed
+
+The [browser setup](#browser-delay-during-paced-replay) replayed the same
+five minutes of Helsinki traffic at ×1, once per variant. Both Workers
+used batched position inserts and grouped stop transactions. The control
+sent every accepted hot position to Redis. The second run kept only the
+last accepted update per feed and vehicle in each flush.
+
+| Metric | Control | Latest per vehicle |
+|---|---:|---:|
+| Positions sent to Redis | 364,279 | 354,100 |
+| Accepted browser updates | 55,218 | 54,496 |
+| Scheduled release to browser p95 | 999 ms | 883 ms |
+| Rendered marker updates sampled | 39,835 | 39,325 |
+| Scheduled release to render p50 | 194 ms | 184 ms |
+| Scheduled release to render p95 | 1,008 ms | 903 ms |
+| Marker update gap p95 | 1,916 ms | 1,900 ms |
+| Movement intervals sampled | 21,830 | 21,857 |
+| Movement gap p50 | 1,001 ms | 1,001 ms |
+| Movement gap p95 | 3,017 ms | 3,016 ms |
+
+![Render delay and marker movement gaps by replay minute](images/stage8-map-cadence.png)
+
+The [marker probe](../web/README.md#measuring-marker-cadence) queries the
+vehicle circles on MapLibre render events with the camera fixed. An update
+requires a changed observation for a continuously visible vehicle. A
+movement interval runs between two changes of its rendered point, so
+stops and gaps in source data can lengthen it. First sightings and
+repeated frames are excluded. The chart groups samples by the scheduled
+release minute of the later observation. Render time precedes physical
+display. Neither measure establishes live source-to-map latency.
+
+At ×1 only 3.3% of the control's Redis positions repeated a key within
+the same flush. Movement intervals were similar despite the smaller
+number of rendered updates. The second run had lower p95 delay, but a
+single pair cannot establish a consistent speedup.
+
+Checksums matched for 36,364 history rows, 5,922 stop events and the
+final Redis state of 1,259 vehicles with unexpired attributes, excluding
+write timestamps. All consumer groups caught up and both dead-letter
+topics stayed empty. The Processor emitted one anomaly in the control
+and two in the second run. Each reached storage. The comparison panel
+again received four HTTP 404 responses per run for the two unloaded cities.
