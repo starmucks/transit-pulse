@@ -1632,10 +1632,12 @@ ingestion (908 ms p95). Both end at browser acceptance before rendering.
 The workload and Worker builds differ, so this comparison cannot isolate
 a performance change.
 
-Use the Release services from `2a0bbca`, the 2026-12-05 HSL snapshot
+Use the Release services from `2a0bbca`, the web probe from `39e9ad6`,
+the 2026-12-05 HSL snapshot
 and the 2026-12-14 service day. Start with empty Kafka topics and fresh
 groups, then open the [live probe](../web/README.md#measuring-live-source-to-browser)
-in Chrome 158 at 1280 × 800 before starting the full-mode Ingestor.
+in headless Chrome 158 at 1280 × 800 before starting the full-mode Ingestor.
+The settled viewport spanned 24.89318–24.98882° E and 60.15613–60.18586° N.
 Only the four HSL position MQTT connections were enabled. The local Vite
 preview used a blank background style and the API ran without an ETA
 bundle or OTLP export. Repeat for about three minutes with a current

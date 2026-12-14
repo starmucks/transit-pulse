@@ -59,17 +59,28 @@ before and after the run. Use the same host for browser and services.
 
 ```js
 window.removeEventListener('transitpulse:latency', record)
-function summarize(start) {
-  const values = live.filter(s => Number.isFinite(s[start]))
-    .map(s => s.receivedMs - s[start])
+function summarize(start, end = 'receivedMs') {
+  const values = live.filter(s => Number.isFinite(s[start]) && Number.isFinite(s[end]))
+    .map(s => s[end] - s[start])
     .filter(ms => ms >= 0 && ms <= 120000)
     .sort((a, b) => a - b)
-  const i = (values.length - 1) * 0.95
-  const lo = values[Math.floor(i)]
-  const p95Ms = values.length ? lo + (values[Math.ceil(i)] - lo) * (i % 1) : null
-  return { count: values.length, excluded: live.length - values.length, p95Ms }
+  function percentile(p) {
+    if (!values.length) return null
+    const i = (values.length - 1) * p
+    const lo = values[Math.floor(i)]
+    return Math.round(lo + (values[Math.ceil(i)] - lo) * (i % 1))
+  }
+  return { count: values.length, excluded: live.length - values.length,
+    p50Ms: percentile(0.5), p95Ms: percentile(0.95), p99Ms: percentile(0.99) }
 }
-console.table({ source: summarize('observedMs'), pipeline: summarize('ingestedMs') })
+console.table({
+  sourceToBrowser: summarize('observedMs'),
+  sourceToIngestor: summarize('observedMs', 'ingestedMs'),
+  ingestorToBrowser: summarize('ingestedMs'),
+  ingestorToRedis: summarize('ingestedMs', 'redisMs'),
+  redisToSend: summarize('redisMs', 'sentMs'),
+  sendToBrowser: summarize('sentMs'),
+})
 ```
 
 ### Measuring scheduled replay to browser
