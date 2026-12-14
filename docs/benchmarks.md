@@ -1561,5 +1561,44 @@ With ten connections per box, the median gap stayed between 110 and
 114 ms. With one connection per box, both medians exceeded
 400 ms. Stop events had the highest HTTP p95 on every step. The two
 six-box steps differed by 50 ms in aggregate HTTP p95. Each sampled a
-different archive interval. Repeat a fixed interval and time the stop
-events handler separately before attributing the difference to map traffic.
+different archive interval. The fixed-window comparison below isolates
+the cost of reading the stop catalogue.
+
+### Stop event request profile
+
+On 2026-12-14, four local runs used the [map load](#map-and-api-load)
+with a fresh API process, Redis, Kafka topics and database cloned from the
+same GTFS import. Replay HSL at 1x from 2026-11-04 06:00 to 06:02 UTC,
+end exclusive. Start the 1/1 warm-up at 15 seconds. At 50 seconds run
+`MAPS=60 READERS=20` for 30 seconds. Set `VIEWPORTS` as shown below.
+Both controls used the array cache from #163. Both later runs used the
+immutable catalogue. All four passed the checks, processed 145,452 input
+records and drained with an empty dead-letter topic.
+
+| Cache | Boxes | Event GETs | Event GET p50 / p95 (ms) | All GET p95 (ms) | Map gap p50 / p95 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Array | 1 | 197 | 40.4 / 117.5 | 111.5 | 107 / 683 |
+| Array | 60 | 200 | 33.0 / 89.6 | 67.8 | 404 / 998 |
+| Immutable | 1 | 200 | 6.0 / 26.4 | 27.9 | 105 / 514 |
+| Immutable | 60 | 200 | 5.1 / 26.1 | 27.0 | 387 / 961 |
+
+A diagnostic build recorded monotonic timestamps at handler entry, after
+active snapshot resolution, after the cache lookup, after stop validation,
+after reading events and after mapping the response. The table shows p95
+milliseconds for each interval over the measured step. Handler time ends
+before logging and HTTP serialization. Percentiles do not add up.
+
+| Cache | Boxes | Snapshot | Cache | Validation | Events | Mapping | Handler |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Array | 1 | 15.11 | 92.824 | 0.015 | 10.37 | 0.009 | 113.19 |
+| Array | 60 | 8.78 | 71.330 | 0.014 | 7.22 | 0.008 | 88.48 |
+| Immutable | 1 | 7.99 | 0.031 | 0.032 | 11.99 | 0.008 | 21.03 |
+| Immutable | 60 | 6.26 | 0.023 | 0.016 | 10.53 | 0.010 | 14.74 |
+
+Each process loaded 8,404 stops once. The original local cache returned
+new row objects on repeated reads. The [immutable snapshot](../src/TransitPulse.Api/GtfsCatalogueCache.cs)
+lets callers reuse those objects and still checks the active version per
+request. A separate restart against warm Redis returned identical stop data
+without running the catalogue factory again. Stop 1020453 returned zero or
+one event during these measurements. Each configuration ran once, so the
+results do not establish performance for larger responses or live traffic.

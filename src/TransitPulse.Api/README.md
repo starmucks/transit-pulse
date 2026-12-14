@@ -15,6 +15,10 @@
   The factory reads that fixed snapshot id (not “active” again). Missing active snapshot is **not** looked up in the
   cache. If the pinned snapshot is dropped mid-read, the factory fails (not stored) and the API returns 404 — never an
   empty catalogue under that key.
+- **Stop catalogue.** The sealed `StopCatalogue` holds an immutable array of immutable stop records.
+  This lets HybridCache reuse one local snapshot across requests. Keep the whole object graph immutable.
+  The `stops:v2` suffix separates the Redis object from the old array during rolling upgrades.
+  Each request still resolves the active snapshot before the cache lookup.
 - **Observed stop events (3.4).** `GET …/stops/{stopId}/events` returns recent rows from `stop_events`
   (default last 60 minutes via `TimeProvider`, optional `since` / `limit`). Unknown stop or missing GTFS snapshot →
   404; known stop with nothing in the window → 200 `[]`.

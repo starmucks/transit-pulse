@@ -5,7 +5,7 @@
 **Updated:** 2026-12-14 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
-- **8.3.** [Shared viewport reads](benchmarks.md#sharing-identical-viewport-reads) reduced median update gaps from 401-402 ms to 107-109 ms for 60 identical subscriptions. HTTP p95 increased in both pairs.
+- **8.3.** [Stop event GET p95](benchmarks.md#stop-event-request-profile) fell from 90-117 ms to 26 ms after reusing immutable catalogue rows. [Map measurements](benchmarks.md#mixed-map-viewports)
 - **8.2.** [Public status page](stages/stage-8.md#public-service-status) verified locally. Public hosting remains in 8.4.
 - **8.2.** [Kafka trace and write failure recovery](stages/stage-8.md#position-trace-and-recovery) verified in Tempo and Grafana.
 - **8.2.** [Local Grafana dashboard](demo-compose.md#local-replay-dashboard) verified with four services and one map subscription. [Capture](stages/stage-8.md#82-telemetry-and-health-dashboard)
@@ -28,9 +28,8 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Profile stop events on a fixed replay interval. They had the highest HTTP p95 in all six [mixed viewport steps](benchmarks.md#mixed-map-viewports).
-2. Check three-city lag during a live weekday peak and measure [live source-to-map latency](stages/stage-8.md#81-archive-replay-baseline).
-3. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
+1. Check three-city lag during a live weekday peak and measure [live source-to-map latency](stages/stage-8.md#81-archive-replay-baseline).
+2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
 - Сбои сети хостера 22.11 и 25.11 зафиксированы в `COVERAGE.md` и исключены из окон обучения и оценки.
