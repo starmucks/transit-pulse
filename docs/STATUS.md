@@ -2,7 +2,7 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Updated:** 2026-12-13 · **Stage 8.2** · Telemetry and health dashboard
+**Updated:** 2026-12-14 · **Stage 8.2** · Telemetry and health dashboard
 
 ## Сделано
 - **8.2.** [Local Grafana dashboard](demo-compose.md#local-replay-dashboard) verified with four services and one map subscription. [Capture](stages/stage-8.md#82-telemetry-and-health-dashboard)

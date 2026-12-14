@@ -1370,9 +1370,21 @@ Repeat the [browser setup](#browser-delay-during-paced-replay) with the
 [connected pipeline sampling steps](#sampling-and-reproduction). Extend
 the HSL window to 2026-11-04 06:00–07:00 UTC, set replay speed to 10 and
 load the 2026-11-03T1433Z GTFS snapshot. This single run used the
-experimental Worker at `cbc1143` with local Redis flush logging, batched
+[experimental Worker](https://github.com/starmucks/transit-pulse/tree/cbc11436cbbd7f19d6895b0832ed5cac5c83553e)
+with [Redis flush logging](https://github.com/starmucks/transit-pulse/commit/e3957f1db77f7202c511bcce4f123efc449c2207), batched
 position inserts, grouped stop transactions and the latest accepted
 position per vehicle per Redis flush. Position history stayed enabled.
+
+Build only the Worker from the diagnostic revision in a separate checkout.
+Run its Release binary in place of the standard Worker. Keep the Ingestor,
+Processor, API and web build at `1789b7f`. The full HSL archive and GTFS
+snapshot are external inputs. The committed tram fixture has lower volume.
+
+```powershell
+git fetch origin experiment/stage-8-latest-positions
+git worktree add --detach ../peak-worker e3957f1db77f7202c511bcce4f123efc449c2207
+dotnet build ../peak-worker/src/TransitPulse.Worker -c Release
+```
 
 | Measure | Observed | C2 target |
 |---|---:|---:|
