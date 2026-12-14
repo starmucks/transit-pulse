@@ -39,6 +39,39 @@ Stage 3.8: open the app with `?bench=1` to sample source→map latency
 (`observedAt` → browser) on accepted SignalR updates. Method and numbers live in
 `docs/benchmarks.md`.
 
+### Measuring live source to browser
+
+Open `?bench=1` before starting live ingestion. The panel retains the
+latest 2,000 valid samples per segment. To measure a whole bounded window,
+run this snippet once before traffic starts. It keeps only timestamps
+from new observations in accepted updates. It excludes initial snapshots
+and ends at SignalR receipt, before rendering.
+
+```js
+const live = []
+const record = ({ detail }) => live.push(detail)
+window.addEventListener('transitpulse:latency', record)
+```
+
+At the end of the window, run this in the same console. The filter
+matches the live panel. Check the host clock against a time reference
+before and after the run. Use the same host for browser and services.
+
+```js
+window.removeEventListener('transitpulse:latency', record)
+function summarize(start) {
+  const values = live.filter(s => Number.isFinite(s[start]))
+    .map(s => s.receivedMs - s[start])
+    .filter(ms => ms >= 0 && ms <= 120000)
+    .sort((a, b) => a - b)
+  const i = (values.length - 1) * 0.95
+  const lo = values[Math.floor(i)]
+  const p95Ms = values.length ? lo + (values[Math.ceil(i)] - lo) * (i % 1) : null
+  return { count: values.length, excluded: live.length - values.length, p95Ms }
+}
+console.table({ source: summarize('observedMs'), pipeline: summarize('ingestedMs') })
+```
+
 ### Measuring scheduled replay to browser
 
 For a paced archive run, open the live map with `?bench=1` before starting

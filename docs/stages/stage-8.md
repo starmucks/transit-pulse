@@ -41,7 +41,7 @@ enriched Kafka topics.
 - [x] Compare rendered marker cadence and replay delay at ×1 with and without the Redis buffer change.
 - [x] Measure sustained Worker lag for the full Helsinki peak hour at ×10.
 - [ ] Check three-city consumer lag during a live weekday peak.
-- [ ] Record the source-to-map latency in a live window and compare it with
+- [x] Record the source-to-map latency in a live window and compare it with
   replay pipeline latency, using separate time origins for the two clocks.
 
 The first check uses the full HSL feed from 2026-11-04 06:00 to 06:05 UTC and
@@ -174,7 +174,10 @@ kept 60 connections and 20 readers fixed. The median update gap was
 The [stop event profile](../benchmarks.md#stop-event-request-profile)
 identified repeated copies of the stop catalogue. Reusing an immutable
 snapshot reduced event GET p95 to about 26 ms in both fixed-window runs.
-Live source-to-map latency remains open.
+The [live HSL window](../benchmarks.md#live-helsinki-source-to-browser)
+recorded 1,607 ms source-to-browser p95 and 908 ms ingestion-to-browser
+p95. A post-run check found the host clock about 450 ms fast. Three-city
+peak lag remains open.
 
 ## 8.4 Deployment
 
