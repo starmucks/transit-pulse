@@ -5,6 +5,7 @@
 **Updated:** 2026-12-14 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
+- **8.3.** [k6 results](benchmarks.md#map-and-api-load) recorded for up to 60 maps and 20 API readers. All checks passed, with slower map updates under load.
 - **8.2.** [Public status page](stages/stage-8.md#public-service-status) verified locally. Public hosting remains in 8.4.
 - **8.2.** [Kafka trace and write failure recovery](stages/stage-8.md#position-trace-and-recovery) verified in Tempo and Grafana.
 - **8.2.** [Local Grafana dashboard](demo-compose.md#local-replay-dashboard) verified with four services and one map subscription. [Capture](stages/stage-8.md#82-telemetry-and-health-dashboard)
@@ -27,7 +28,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Run [API and SignalR load scenarios](stages/stage-8.md#83-api-and-signalr-load) with k6.
+1. Measure the [per-subscription map work](stages/stage-8.md#83-api-and-signalr-load) with BenchmarkDotNet.
 2. Check three-city lag during a live weekday peak and measure [live source-to-map latency](stages/stage-8.md#81-archive-replay-baseline).
 3. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 

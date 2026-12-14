@@ -156,10 +156,15 @@ values and restoring access resumed updates without a reload.
 
 ## 8.3 API and SignalR load
 
-- [ ] Run k6 scenarios for map viewport subscriptions and representative API
+- [x] Run k6 scenarios for map viewport subscriptions and representative API
   reads. Record concurrency, throughput, latency distributions and errors.
 - [ ] Use BenchmarkDotNet on a hot path identified by the end-to-end run.
   Repeat the system measurement after any optimization.
+
+The [k6 run](../benchmarks.md#map-and-api-load) exercised up to 60
+subscriptions and 20 independent readers. No checks failed. At that step
+HTTP p95 was 49 ms and the p95 gap between nonempty map updates was
+1,187 ms. Profile the per-subscription viewport and delta work next.
 
 ## 8.4 Deployment
 

@@ -1417,3 +1417,62 @@ Scheduled release to browser p95 reached 85.62 s across 33,785 accepted
 updates. This measures replay delay only. The comparison panel received
 four HTTP 404 responses for the two unloaded cities. C2 remains open,
 including the separate weekday peak check with all three live feeds.
+
+## Map and API load
+
+On 2026-12-13, k6 1.4.2 ran on the same Windows host as the four .NET 10
+Release processes at `dc2aeee`. The [connected pipeline](#sampling-and-reproduction)
+replayed the full five-minute [HSL input](#stage-8-ingestor-replay-baseline)
+at ×1. The API had no ETA bundle or OTLP exporter. k6 connected directly
+to Kestrel over loopback. No browser, reverse proxy or TLS was involved.
+
+Run [the k6 script](../load/README.md) once per row in order. Start a
+discarded 1-map, 1-reader warm-up 15 s after launching Ingestor. Leave
+about three seconds between invocations. Each map holds the same central
+Helsinki viewport for 30 s. Each reader rotates between route shapes,
+stop events and incidents with a one-second pause. A separate observer
+polled `/api/v1/map/activity` once per second to confirm the subscription
+counts and check for map tick failures. Observer traffic is excluded.
+
+| Maps / readers | Start (s) | GETs | GET/s | GET p50 / p95 / p99 (ms) | First update p95 (ms) | Updates/s per map | Gap p50 / p95 / p99 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 / 1 | 49 | 30 | 0.98 | 14 / 43 / 62 | 105 | 6.05 | 106 / 482 / 1,031 |
+| 10 / 3 | 83 | 90 | 2.94 | 13 / 47 / 51 | 222 | 6.09 | 110 / 321 / 1,004 |
+| 30 / 10 | 118 | 300 | 9.74 | 10 / 59 / 82 | 273 | 2.72 | 250 / 962 / 3,377 |
+| 60 / 20 | 152 | 600 | 19.49 | 11 / 49 / 64 | 663 | 1.70 | 516 / 1,187 / 1,486 |
+| 1 / 1 | 186 | 30 | 0.98 | 10 / 43 / 49 | 45 | 7.23 | 103 / 230 / 977 |
+
+![Update frequency per map and p95 gaps by k6 step](images/stage8-k6.png)
+
+All 102 sessions stayed open and received at least one matching delta.
+The five steps delivered 7,930 nonempty updates. All 1,050 HTTP reads
+returned JSON arrays with status 200. No failed map ticks were observed.
+The replay published 365,163 positions. All four consumer groups reached
+zero committed lag 4.05 s after Ingestor exit. The dead-letter topic was
+empty. With the API stopped, a separate negative control exited with k6
+code 99 on the checks and HTTP failure thresholds.
+Rates use k6 elapsed time including reader completion. First update starts
+at connection attempt and has just one sample in each single-map step.
+Gap percentiles pool intervals within connections, including quiet periods.
+
+At 60 subscriptions the API still served reads at p95 49 ms, while the
+median interval between map updates reached 516 ms. Each step sampled a
+different part of the archive and changed both reader and map counts.
+This is one local run with no estimate of maximum capacity or live C3.
+The [ticker](../src/TransitPulse.Api/Map/MapDeltaTicker.cs) awaits each
+viewport read in turn. Measure the cost of those repeated reads and delta
+calculation separately before attributing the slowdown to either one.
+
+### Map stream continuity check
+
+The original five steps checked for at least one matching update per
+session. On 2026-12-14 a local test socket acknowledged the subscription,
+sent one matching update and stayed open for 30 seconds. The original
+script passed. The ten-second per-socket silence check made k6 exit 99
+while all 30 HTTP requests succeeded.
+
+A separate two-minute HSL replay at ×1 passed the new check with one
+map and one reader, then 60 maps and 20 readers. The larger step received
+968 matching updates and completed 576 HTTP reads with all 876 checks
+passing. Other tests ran concurrently, so this run verifies the check
+only. The timing table above uses the original run.
