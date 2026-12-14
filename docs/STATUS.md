@@ -2,7 +2,7 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Updated:** 2026-12-13 · **Stage 8** · Telemetry and load testing
+**Updated:** 2026-12-14 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
 - **8.3.** [k6 results](benchmarks.md#map-and-api-load) recorded for up to 60 maps and 20 API readers. All checks passed, with slower map updates under load.

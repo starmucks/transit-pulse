@@ -1370,9 +1370,21 @@ Repeat the [browser setup](#browser-delay-during-paced-replay) with the
 [connected pipeline sampling steps](#sampling-and-reproduction). Extend
 the HSL window to 2026-11-04 06:00–07:00 UTC, set replay speed to 10 and
 load the 2026-11-03T1433Z GTFS snapshot. This single run used the
-experimental Worker at `cbc1143` with local Redis flush logging, batched
+[experimental Worker](https://github.com/starmucks/transit-pulse/tree/cbc11436cbbd7f19d6895b0832ed5cac5c83553e)
+with [Redis flush logging](https://github.com/starmucks/transit-pulse/commit/e3957f1db77f7202c511bcce4f123efc449c2207), batched
 position inserts, grouped stop transactions and the latest accepted
 position per vehicle per Redis flush. Position history stayed enabled.
+
+Build only the Worker from the diagnostic revision in a separate checkout.
+Run its Release binary in place of the standard Worker. Keep the Ingestor,
+Processor, API and web build at `1789b7f`. The full HSL archive and GTFS
+snapshot are external inputs. The committed tram fixture has lower volume.
+
+```powershell
+git fetch origin experiment/stage-8-latest-positions
+git worktree add --detach ../peak-worker e3957f1db77f7202c511bcce4f123efc449c2207
+dotnet build ../peak-worker/src/TransitPulse.Worker -c Release
+```
 
 | Measure | Observed | C2 target |
 |---|---:|---:|
@@ -1450,3 +1462,17 @@ This is one local run with no estimate of maximum capacity or live C3.
 The [ticker](../src/TransitPulse.Api/Map/MapDeltaTicker.cs) awaits each
 viewport read in turn. Measure the cost of those repeated reads and delta
 calculation separately before attributing the slowdown to either one.
+
+### Map stream continuity check
+
+The original five steps checked for at least one matching update per
+session. On 2026-12-14 a local test socket acknowledged the subscription,
+sent one matching update and stayed open for 30 seconds. The original
+script passed. The ten-second per-socket silence check made k6 exit 99
+while all 30 HTTP requests succeeded.
+
+A separate two-minute HSL replay at ×1 passed the new check with one
+map and one reader, then 60 maps and 20 readers. The larger step received
+968 matching updates and completed 576 HTTP reads with all 876 checks
+passing. Other tests ran concurrently, so this run verifies the check
+only. The timing table above uses the original run.

@@ -211,9 +211,10 @@ internal sealed partial class PositionSink(
         {
             var startedAt = Stopwatch.GetTimestamp();
             var start = _warmTraces.Count == 0 ? default : DateTimeOffset.UtcNow;
+            int written;
             try
             {
-                await positionStore.InsertManyAsync(warmBuffer, stopping);
+                written = await positionStore.InsertManyAsync(warmBuffer, stopping);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -224,8 +225,8 @@ internal sealed partial class PositionSink(
             }
 
             metrics.Flushed("timescale_flush", warmCount, startedAt);
-            metrics.Written(warmCount);
             TraceFlush(_warmTraces, "timescale flush", start, warmCount);
+            metrics.Written(written);
             warmBuffer.Clear();
         }
 

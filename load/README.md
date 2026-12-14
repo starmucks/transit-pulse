@@ -27,8 +27,11 @@ metrics locally, add `--summary-export results.local.json` before the script.
   a JSON array with status 200. Empty lists are valid. Readers wait one
   second after each response, so throughput falls as requests slow down.
 - The run fails on failed checks, failed HTTP requests or missing map
-  sessions. A quiet viewport can fail the first-update check. Inspect
-  replay progress before interpreting a failure as saturation.
+  sessions. Each socket must receive a matching nonempty update within
+  ten seconds of connection start, with no gaps above ten seconds through
+  the end of the session. This guard catches frozen streams in the busy
+  replay viewport. A quiet viewport can fail it too. Check replay progress
+  before interpreting a failure as saturation.
 
 `map_first_ms` measures connection start to first matching update.
 `map_gap_ms` pools intervals between matching updates on each socket.

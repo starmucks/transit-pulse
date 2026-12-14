@@ -52,6 +52,7 @@ export function map() {
   let handshake = false
   let generation = null
   let previous = null
+  let longestSilence = 0
   let completed = false
   let failed = false
 
@@ -61,6 +62,7 @@ export function map() {
     socket.on('error', () => { failed = true })
     socket.setInterval(() => send({ type: 6 }), 10000)
     socket.setTimeout(() => {
+      longestSilence = Math.max(longestSilence, Date.now() - (previous ?? start))
       completed = true
       socket.close()
     }, seconds * 1000)
@@ -88,6 +90,7 @@ export function map() {
           const now = Date.now()
           if (previous === null) first.add(now - start)
           else gaps.add(now - previous)
+          longestSilence = Math.max(longestSilence, now - (previous ?? start))
           previous = now
           frames.add(1)
         }
@@ -100,6 +103,7 @@ export function map() {
     'WebSocket upgraded': r => r && r.status === 101,
     'Subscribe acknowledged': () => Number.isInteger(generation) && generation > 0,
     'Matching delta received': () => previous !== null,
+    'No update gap above 10s': () => longestSilence <= 10000,
     'Session stayed open': () => completed && !failed,
   })
 }
