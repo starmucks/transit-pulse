@@ -181,7 +181,10 @@ Live source-to-map latency remains open.
 - [ ] Measure memory and CPU with the demo Compose stack on a production-shaped
   host within the brief's budget.
 - [ ] Verify HTTPS and automated deploy and teardown through the demo runbook.
-- [ ] Validate Helm charts on kind in CI.
+- [x] Install the [replay chart](../../deploy/helm/README.md) on local kind and verify
+  the archived arrival at stop `1171413` through Caddy. Processor waits until the
+  API recognizes the stop so the first schedule read follows GTFS import.
+- [ ] Confirm the [Helm job](../../.github/workflows/ci.yml) on a hosted CI runner.
 
 ## Stage acceptance
 

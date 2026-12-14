@@ -1,0 +1,5 @@
+appImage: transitpulse/replay:smoke
+webImage: transitpulse/web:smoke
+postgresImage: timescale/timescaledb-ha:pg17.11-ts2.30.2
+redisImage: redis:8.8.3-alpine
+redpandaImage: redpandadata/redpanda:v26.2.4

@@ -1,0 +1,97 @@
+{{- range $service := list "Api" "Processor" "Worker" "Web" "Ingestor" }}
+{{- $name := lower $service }}
+{{- $job := eq $name "ingestor" }}
+---
+{{- if $job }}
+apiVersion: batch/v1
+kind: Job
+{{- else }}
+apiVersion: apps/v1
+kind: Deployment
+{{- end }}
+metadata:
+  name: {{ $name }}
+spec:
+  {{- if $job }}
+  backoffLimit: 1
+  {{- else }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/name: {{ $name }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        app.kubernetes.io/name: {{ $name }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- if $job }}
+      restartPolicy: Never
+      {{- end }}
+      {{- if eq $name "web" }}
+      containers:
+        - name: web
+          image: {{ $.Values.webImage }}
+          imagePullPolicy: Never
+          readinessProbe:
+            httpGet: { path: /, port: 8080 }
+      {{- else }}
+      initContainers:
+        - name: wait-for-storage
+          image: {{ $.Values.redisImage }}
+          command:
+            - sh
+            - -ec
+            - until nc -zw2 postgres 5432 && nc -zw2 redis 6379 && nc -zw2 redpanda 9092; do sleep 2; done
+        {{- if eq $name "processor" }}
+        # The first schedule read can succeed with no active snapshot. Wait for the
+        # catalogue before consuming the finite backlog so no positions are lost.
+        - name: wait-for-gtfs
+          image: {{ $.Values.redisImage }}
+          command:
+            - sh
+            - -ec
+            - until wget -T 5 -qO /dev/null http://api:8080/api/v1/feeds/hsl/stops/1171413/events; do sleep 2; done
+        {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ $.Values.appImage }}
+          imagePullPolicy: Never
+          workingDir: /app/{{ $service }}
+          command: ["dotnet", "TransitPulse.{{ $service }}.dll"]
+          {{- if not $job }}
+          envFrom:
+            - secretRef: { name: connections }
+          {{- end }}
+          {{- if eq $name "api" }}
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 3
+          env:
+            - { name: ASPNETCORE_URLS, value: "http://+:8080" }
+          {{- else }}
+          env:
+            - { name: Kafka__BootstrapServers, value: "redpanda:9092" }
+            {{- if eq $name "worker" }}
+            - { name: GtfsImport__SnapshotDirectory, value: /app/gtfs }
+            - { name: Kafka__PositionsAutoOffsetReset, value: Earliest }
+            - { name: Kafka__AnomalyAutoOffsetReset, value: Earliest }
+            {{- else if eq $name "processor" }}
+            - { name: Kafka__AutoOffsetReset, value: Earliest }
+            - { name: Schedule__FeedId, value: hsl }
+            - { name: Schedule__TimeZone, value: Europe/Helsinki }
+            - { name: Schedule__ServiceDate, value: "2026-11-04" }
+            {{- else if $job }}
+            - { name: Ingestor__Mode, value: replay }
+            - { name: Archive__RootDirectory, value: /app/archive }
+            - { name: Replay__From, value: "2026-11-04T06:00:00Z" }
+            - { name: Replay__To, value: "2026-11-04T06:05:00Z" }
+            - { name: Replay__Feeds__0, value: hsl }
+            - { name: Replay__Speed, value: "0" }
+            {{- end }}
+          {{- end }}
+      {{- end }}
+{{- end }}
