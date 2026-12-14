@@ -9,6 +9,8 @@ internal sealed class PositionSinkMetrics
     /// <summary>Meter name; the host exports the meter named after the application.</summary>
     public const string MeterName = "TransitPulse.Worker";
 
+    private readonly TimeProvider _clock;
+    private long _lastFailure = long.MinValue;
     private readonly Counter<long> _written;
     private readonly Counter<long> _thinned;
     private readonly Counter<long> _postgresErrors;
@@ -18,9 +20,12 @@ internal sealed class PositionSinkMetrics
     private readonly Histogram<long> _flushBatchSize;
 
     /// <summary>Creates the instruments.</summary>
-    public PositionSinkMetrics(IMeterFactory meterFactory)
+    public PositionSinkMetrics(IMeterFactory meterFactory, TimeProvider clock)
     {
+        _clock = clock;
         var meter = meterFactory.Create(MeterName);
+        meter.CreateObservableGauge("transitpulse.worker.positions_recent_write_failure", RecentWriteFailure,
+            description: "One for 30 seconds after a Redis or Timescale position write failure.");
         _written = meter.CreateCounter<long>(
             "transitpulse.worker.positions_written", "{position}", "Thinned positions written to Timescale.");
         _thinned = meter.CreateCounter<long>(
@@ -62,10 +67,22 @@ internal sealed class PositionSinkMetrics
     public void Thinned() => _thinned.Add(1);
 
     /// <summary>Records a Postgres flush failure.</summary>
-    public void PostgresError() => _postgresErrors.Add(1);
+    public void PostgresError() => RecordFailure(_postgresErrors);
 
     /// <summary>Records a Redis flush failure.</summary>
-    public void RedisError() => _redisErrors.Add(1);
+    public void RedisError() => RecordFailure(_redisErrors);
+
+    private void RecordFailure(Counter<long> errors)
+    {
+        Volatile.Write(ref _lastFailure, _clock.GetTimestamp());
+        errors.Add(1);
+    }
+
+    private int RecentWriteFailure()
+    {
+        var last = Volatile.Read(ref _lastFailure);
+        return last != long.MinValue && _clock.GetElapsedTime(last) < TimeSpan.FromSeconds(30) ? 1 : 0;
+    }
 
     /// <summary>Records the duration and input size of a successful storage flush.</summary>
     public void Flushed(string operation, int count, long startedAt)

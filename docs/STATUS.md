@@ -2,7 +2,7 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Updated:** 2026-12-13 · **Stage 8** · Telemetry and load testing
+**Updated:** 2026-12-14 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
 - **8.2.** [Public status page](stages/stage-8.md#public-service-status) verified locally. Public hosting remains in 8.4.

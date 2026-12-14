@@ -23,10 +23,8 @@ groups:
               refId: A
               instant: true
               range: false
-              # A counter first appears on failure. Include that first sample.
               expr: |
-                (sum(last_over_time({job="TransitPulse.Worker", __name__=~"transitpulse_worker_positions_(redis|postgres)_errors_total"}[15s])) or vector(0))
-                - (sum(last_over_time({job="TransitPulse.Worker", __name__=~"transitpulse_worker_positions_(redis|postgres)_errors_total"}[15s] offset 30s)) or vector(0))
+                max(last_over_time(transitpulse_worker_positions_recent_write_failure{job="TransitPulse.Worker"}[15s])) or vector(0)
           - refId: B
             datasourceUid: __expr__
             model:

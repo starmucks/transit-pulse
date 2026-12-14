@@ -112,6 +112,9 @@ recorded in this baseline.
 
 ### Position trace and recovery
 
+The timings and screenshot below used the original counter comparison.
+The current rule reads a 30-second failure indicator from each Worker.
+
 The [trace and alert check](../demo-compose.md#trace-a-position) repeated
 the five-minute ×5 run with one sample per 1,000 positions and two
 temporary write failures in an isolated database. One Tempo trace

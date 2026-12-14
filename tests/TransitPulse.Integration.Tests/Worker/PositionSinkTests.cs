@@ -1,7 +1,9 @@
+using System.Diagnostics.Metrics;
 using Confluent.Kafka;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using StackExchange.Redis;
 using TransitPulse.Domain;
 using TransitPulse.Infrastructure.Database;
@@ -52,6 +54,39 @@ public sealed class PositionSinkTests :
     }
 
     [Fact]
+    public void Old_failures_expire_even_when_no_metrics_are_collected()
+    {
+        var clock = new FakeTimeProvider();
+        var factory = _services.GetRequiredService<IMeterFactory>();
+        var metrics = new PositionSinkMetrics(factory, clock);
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, subscriber) =>
+        {
+            if (instrument.Meter.Scope == factory && instrument.Name == "transitpulse.worker.positions_recent_write_failure")
+            {
+                subscriber.EnableMeasurementEvents(instrument);
+            }
+        };
+        var value = -1;
+        listener.SetMeasurementEventCallback<int>((_, sample, _, _) => value = sample);
+        listener.Start();
+        listener.RecordObservableInstruments();
+        Assert.Equal(0, value);
+        metrics.RedisError();
+        listener.RecordObservableInstruments();
+        Assert.Equal(1, value);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        listener.RecordObservableInstruments();
+        Assert.Equal(0, value);
+        metrics.PostgresError();
+        listener.RecordObservableInstruments();
+        Assert.Equal(1, value);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        listener.RecordObservableInstruments();
+        Assert.Equal(0, value);
+    }
+
+    [Fact]
     public async Task Sink_thins_fixture_stream_into_timescale_and_redis_geo()
     {
         var database = await _postgres.CreateDatabaseAsync();
@@ -64,7 +99,23 @@ public sealed class PositionSinkTests :
             Ct);
 
         var geo = new VehicleGeoStore(_redisConnection!, TimeSpan.FromSeconds(120));
-        var sink = StartSink(database, topic, groupId, new VehiclePositionStore(database), geo);
+        var store = new VehiclePositionStore(database);
+        Assert.Equal(1, await store.InsertManyAsync([DenseStream("40/415").First()], Ct));
+
+        long written = 0;
+        var factory = _services.GetRequiredService<IMeterFactory>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, subscriber) =>
+        {
+            if (instrument.Meter.Scope == factory && instrument.Name == "transitpulse.worker.positions_written")
+            {
+                subscriber.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, count, _, _) => Interlocked.Add(ref written, count));
+        listener.Start();
+
+        var sink = StartSink(database, topic, groupId, store, geo);
         try
         {
             Publish(topic, DenseStream("40/415"));
@@ -85,6 +136,8 @@ public sealed class PositionSinkTests :
         {
             await sink.StopAsync(Ct);
         }
+
+        Assert.Equal(5, Interlocked.Read(ref written));
     }
 
     [Fact]
@@ -142,7 +195,7 @@ public sealed class PositionSinkTests :
         IVehiclePositionStore positions,
         IVehicleGeoStore geo)
     {
-        var metrics = new PositionSinkMetrics(_services.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>());
+        var metrics = new PositionSinkMetrics(_services.GetRequiredService<IMeterFactory>(), TimeProvider.System);
         var sink = new PositionSink(
             Options.Create(new WorkerKafkaOptions
             {
