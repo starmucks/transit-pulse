@@ -40,7 +40,7 @@ public sealed class VehicleViewportReader(IConnectionMultiplexer connection) : I
             geoKey,
             box.CenterLon,
             centerLat,
-            new GeoSearchBox(widthM, heightM, GeoUnit.Meters),
+            new GeoSearchBox(height: heightM, width: widthM, unit: GeoUnit.Meters),
             count: limit);
 
         if (hits.Length == 0)
