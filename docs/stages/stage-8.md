@@ -168,7 +168,13 @@ HTTP p95 was 49 ms and the p95 gap between nonempty map updates was
 Redis reads and delta calculation. After correcting the viewport dimensions,
 [paired runs](../benchmarks.md#sharing-identical-viewport-reads) found shorter
 map update gaps at p50 and p95 for identical subscriptions, with higher HTTP
-p95 in both pairs. Live source-to-map latency remains open.
+p95 in both pairs. The [mixed viewport run](../benchmarks.md#mixed-map-viewports)
+kept 60 connections and 20 readers fixed. The median update gap was
+110-114 ms with six boxes and 419-443 ms with 60 distinct boxes.
+The [stop event profile](../benchmarks.md#stop-event-request-profile)
+identified repeated copies of the stop catalogue. Reusing an immutable
+snapshot reduced event GET p95 to about 26 ms in both fixed-window runs.
+Live source-to-map latency remains open.
 
 ## 8.4 Deployment
 

@@ -1,4 +1,5 @@
 import { check, sleep } from 'k6'
+import exec from 'k6/execution'
 import http from 'k6/http'
 import ws from 'k6/ws'
 import { Counter, Trend } from 'k6/metrics'
@@ -6,6 +7,10 @@ import { Counter, Trend } from 'k6/metrics'
 const base = __ENV.BASE_URL || 'http://127.0.0.1:8080'
 const maps = Number(__ENV.MAPS || 1)
 const readers = Number(__ENV.READERS || 1)
+const viewports = Number(__ENV.VIEWPORTS || 1)
+if (!Number.isInteger(maps) || maps < 1 || !Number.isInteger(viewports) || viewports < 1 || viewports > maps) {
+  throw new Error('MAPS and VIEWPORTS must be positive integers with VIEWPORTS <= MAPS')
+}
 const seconds = 30
 const separator = '\x1e'
 const sessions = new Counter('map_sessions')
@@ -28,15 +33,16 @@ export const options = {
 }
 
 const paths = [
-  'routes/1009/shapes',
-  'stops/1020453/events?since=2026-11-04T06:00:00Z',
-  'incidents',
+  ['routes/1009/shapes', new Trend('api_shapes_ms', true)],
+  ['stops/1020453/events?since=2026-11-04T06:00:00Z', new Trend('api_events_ms', true)],
+  ['incidents', new Trend('api_incidents_ms', true)],
 ]
 
 export function read() {
-  const path = paths[(__VU + __ITER) % paths.length]
+  const [path, latency] = paths[(__VU + __ITER) % paths.length]
   const response = http.get(base + '/api/v1/feeds/hsl/' + path, { timeout: '5s', redirects: 0 })
   api.add(response.timings.duration)
+  latency.add(response.timings.duration)
   check(response, { 'API returned a JSON list': r => {
     try {
       return r.status === 200 && Array.isArray(r.json())
@@ -48,6 +54,9 @@ export function read() {
 }
 
 export function map() {
+  // One iteration per socket. API VU IDs do not affect the distribution.
+  const slot = exec.scenario.iterationInTest % viewports
+  const offset = viewports === 1 ? 0 : 0.01 * (2 * slot / (viewports - 1) - 1)
   const start = Date.now()
   let handshake = false
   let generation = null
@@ -80,7 +89,7 @@ export function map() {
         if (!handshake) {
           handshake = true
           send({ type: 1, invocationId: '1', target: 'Subscribe',
-            arguments: ['hsl', 24.89318, 60.15613, 24.98882, 60.18586, null] })
+            arguments: ['hsl', 24.89318 + offset, 60.15613, 24.98882 + offset, 60.18586, null] })
         } else if (msg.type === 3 && msg.invocationId === '1') {
           generation = msg.result
         } else if (msg.type === 1 && msg.target === 'vehicleDelta') {

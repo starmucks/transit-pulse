@@ -17,8 +17,18 @@ with one map and one API reader. Set both counts to positive integers.
 For the direct API baseline, point the origin at Kestrel. To save raw
 metrics locally, add `--summary-export results.local.json` before the script.
 
+Set `VIEWPORTS` to an integer from 1 to `MAPS` to vary how many Redis
+queries the subscriptions can share. To run ten maps per box, use
+
+```powershell
+k6 run --no-usage-report -e MAPS=60 -e READERS=20 -e VIEWPORTS=6 load/map.js
+```
+
 - Each map opens one WebSocket, performs the SignalR JSON handshake and
-  calls `Subscribe` with the Helsinki viewport used in the browser benchmark.
+  calls `Subscribe` with the Helsinki viewport used in the browser benchmark
+  by default. With multiple boxes, the script distributes sockets round-robin
+  across equally spaced longitude shifts from -0.01 to +0.01 degrees.
+  All boxes overlap and keep the original width and height.
   It sends a ping every ten seconds. This bypasses HTTP negotiation,
   rendering and reconnects. Only nonempty `vehicleDelta` messages matching
   the acknowledged generation count.
@@ -37,5 +47,6 @@ metrics locally, add `--summary-export results.local.json` before the script.
 `map_gap_ms` pools intervals between matching updates on each socket.
 A gap includes periods without changes. `map_frames` counts those updates
 across clients. `api_read_ms` measures HTTP send, wait and receive time.
-These timings exclude source age and browser rendering. Keep the
+The `api_shapes_ms`, `api_events_ms` and `api_incidents_ms` trends split
+the same HTTP samples by endpoint. These timings exclude source age and browser rendering. Keep the
 subscription count separate from the number of HTTP readers.

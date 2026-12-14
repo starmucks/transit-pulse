@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.ComponentModel;
 using Microsoft.Extensions.Caching.Hybrid;
 using TransitPulse.Infrastructure.Gtfs;
 
@@ -10,6 +12,10 @@ namespace TransitPulse.Api;
 /// </summary>
 public sealed class GtfsCatalogueCache(IGtfsCatalogueReader reader, HybridCache cache)
 {
+    // A mutable array forces HybridCache to copy the full catalogue on each local hit.
+    [ImmutableObject(true)]
+    private sealed record StopCatalogue(ImmutableArray<GtfsStop> Stops);
+
     // Catalogue changes only on import; snapshot id in the key already isolates versions.
     private static readonly HybridCacheEntryOptions _entry = new()
     {
@@ -57,16 +63,17 @@ public sealed class GtfsCatalogueCache(IGtfsCatalogueReader reader, HybridCache 
 
         try
         {
-            return await cache.GetOrCreateAsync(
-                $"gtfs:{feedId}:{snapshotId}:stops",
+            var catalogue = await cache.GetOrCreateAsync(
+                $"gtfs:{feedId}:{snapshotId}:stops:v2",
                 async cancel =>
                 {
                     var stops = await reader.ListStopsAsync(snapshotId, cancel)
                         ?? throw new SnapshotGoneException(snapshotId);
-                    return stops.ToArray();
+                    return new StopCatalogue([.. stops]);
                 },
                 _entry,
                 cancellationToken: cancellationToken);
+            return catalogue.Stops;
         }
         catch (SnapshotGoneException)
         {

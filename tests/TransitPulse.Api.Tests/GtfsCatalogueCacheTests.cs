@@ -56,6 +56,39 @@ public sealed class GtfsCatalogueCacheTests
     }
 
     [Fact]
+    public async Task Stop_cache_reuses_immutable_rows_and_follows_snapshot_changes()
+    {
+        var reader = new FakeReader { ActiveId = 7 };
+        var cache = CreateCache(reader);
+        var source = new[] { new GtfsStop("a", "Central", 60, 25, 0, null) };
+        reader.Stops = source;
+
+        var first = await cache.GetStopsAsync("hsl", Ct);
+        source[0] = source[0] with { Name = "Renamed" };
+        var second = await cache.GetStopsAsync("hsl", Ct);
+        Assert.Same(Assert.Single(first!), Assert.Single(second!));
+        Assert.Equal("Central", second![0].Name);
+        Assert.Throws<NotSupportedException>(() => ((IList<GtfsStop>)second)[0] = source[0]);
+
+        reader.ActiveId = 8;
+        var updated = await cache.GetStopsAsync("hsl", Ct);
+        Assert.Equal("Renamed", Assert.Single(updated!).Name);
+        Assert.Equal([7, 8], reader.StopSnapshotCalls);
+    }
+
+    [Fact]
+    public async Task Missing_stop_snapshot_is_retried_after_a_failed_load()
+    {
+        var reader = new FakeReader { ActiveId = 7 };
+        var cache = CreateCache(reader);
+
+        Assert.Null(await cache.GetStopsAsync("hsl", Ct));
+        reader.Stops = [];
+        Assert.Empty((await cache.GetStopsAsync("hsl", Ct))!);
+        Assert.Equal([7, 7], reader.StopSnapshotCalls);
+    }
+
+    [Fact]
     public async Task Unknown_route_shapes_are_cached_as_not_found_not_as_missing_snapshot()
     {
         var reader = new FakeReader
@@ -83,7 +116,9 @@ public sealed class GtfsCatalogueCacheTests
 
     private sealed class FakeReader : IGtfsCatalogueReader
     {
-        public int? ActiveId { get; init; }
+        public int? ActiveId { get; set; }
+        public IReadOnlyList<GtfsStop>? Stops { get; set; }
+        public List<int> StopSnapshotCalls { get; } = [];
         public Func<int, IReadOnlyList<GtfsRoute>?>? RoutesBySnapshot { get; init; }
         public Func<int, string, RouteShapesResult?>? ShapesBySnapshot { get; init; }
 
@@ -103,8 +138,11 @@ public sealed class GtfsCatalogueCacheTests
             return Task.FromResult(RoutesBySnapshot?.Invoke(snapshotId));
         }
 
-        public Task<IReadOnlyList<GtfsStop>?> ListStopsAsync(int snapshotId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<GtfsStop>?>(null);
+        public Task<IReadOnlyList<GtfsStop>?> ListStopsAsync(int snapshotId, CancellationToken cancellationToken)
+        {
+            StopSnapshotCalls.Add(snapshotId);
+            return Task.FromResult(Stops);
+        }
 
         public Task<RouteShapesResult?> ListRouteShapesAsync(
             int snapshotId, string routeId, CancellationToken cancellationToken)
