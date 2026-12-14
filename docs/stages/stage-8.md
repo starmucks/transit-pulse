@@ -158,13 +158,17 @@ values and restoring access resumed updates without a reload.
 
 - [x] Run k6 scenarios for map viewport subscriptions and representative API
   reads. Record concurrency, throughput, latency distributions and errors.
-- [ ] Use BenchmarkDotNet on a hot path identified by the end-to-end run.
+- [x] Use BenchmarkDotNet on a hot path identified by the end-to-end run.
   Repeat the system measurement after any optimization.
 
 The [k6 run](../benchmarks.md#map-and-api-load) exercised up to 60
 subscriptions and 20 independent readers. No checks failed. At that step
 HTTP p95 was 49 ms and the p95 gap between nonempty map updates was
-1,187 ms. Profile the per-subscription viewport and delta work next.
+1,187 ms. The [microbenchmarks](../benchmarks.md#map-viewport-cost) isolated
+Redis reads and delta calculation. After correcting the viewport dimensions,
+[paired runs](../benchmarks.md#sharing-identical-viewport-reads) found shorter
+map update gaps at p50 and p95 for identical subscriptions, with higher HTTP
+p95 in both pairs. Live source-to-map latency remains open.
 
 ## 8.4 Deployment
 

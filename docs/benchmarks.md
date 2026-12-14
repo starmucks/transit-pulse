@@ -1459,9 +1459,9 @@ At 60 subscriptions the API still served reads at p95 49 ms, while the
 median interval between map updates reached 516 ms. Each step sampled a
 different part of the archive and changed both reader and map counts.
 This is one local run with no estimate of maximum capacity or live C3.
-The [ticker](../src/TransitPulse.Api/Map/MapDeltaTicker.cs) awaits each
-viewport read in turn. Measure the cost of those repeated reads and delta
-calculation separately before attributing the slowdown to either one.
+This run used the original sequential reads and transposed Redis box
+dimensions. The [follow-up](#map-viewport-cost) uses the corrected box
+for both variants.
 
 ### Map stream continuity check
 
@@ -1476,3 +1476,61 @@ map and one reader, then 60 maps and 20 readers. The larger step received
 968 matching updates and completed 576 HTTP reads with all 876 checks
 passing. Other tests ran concurrently, so this run verifies the check
 only. The timing table above uses the original run.
+
+## Map viewport cost
+
+On 2026-12-14, the [map benchmarks](../benchmarks/TransitPulse.Benchmarks/Program.cs)
+ran on Windows 10 with an i7-6700HQ, .NET 10.0.16 and Redis 8.8.3 in Docker.
+Run from the repository root with Docker available.
+
+```powershell
+dotnet run -c Release --project benchmarks/TransitPulse.Benchmarks -- --filter '*MapBenchmarks*' --job short --artifacts artifacts/map-bdn
+```
+
+The fixture fills the k6 box with a grid of vehicles. Redis takes height
+before width in the .NET client. Swapping them lost 40 of 200 vehicles
+on this grid. Setup checks both snapshots and a 20% update rate.
+Reading includes GEOSEARCH, pipelined hashes and decoding. Diff starts
+with two independent snapshots in memory. Neither includes SignalR sends.
+
+| Vehicles | Operation | Mean (us) | Std dev (us) | Allocated (KiB) |
+| ---: | --- | ---: | ---: | ---: |
+| 200 | Read | 5809.36 | 813.93 | 513.22 |
+| 200 | Diff | 17.44 | 1.28 | 8.09 |
+| 500 | Read | 10494.63 | 1129.39 | 1271.48 |
+| 500 | Diff | 44.29 | 1.92 | 16.83 |
+
+The short job uses three measured iterations. The difference in scale
+supports testing shared reads for identical queries. The absolute means
+depend on Docker networking and host load.
+
+### Sharing identical viewport reads
+
+Repeat the [map load](#map-and-api-load) with the first two minutes of
+the same HSL archive (2026-11-04 06:00 to 06:02 UTC, end exclusive) at
+1x. Use the same GTFS snapshot, fresh storage and new Kafka topics for
+each run. After the 1/1 warm-up, run only the 60/20 step. All connections
+request the same box. The table follows execution order on 2026-12-14.
+
+Both variants use the corrected Redis dimensions. The control reads
+once per connection. The [updated ticker](../src/TransitPulse.Api/Map/MapDeltaTicker.cs)
+shares one successful read per distinct feed, exact box and route filter
+within each tick. Each connection computes its own delta.
+
+| Read scope | Start (s) | GETs | GET p95 (ms) | First update p95 (ms) | Updates | Gap p50 / p95 / p99 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Connection | 50.6 | 600 | 60.8 | 577 | 3867 | 402 / 967 / 1043 |
+| Query | 49.2 | 589 | 119.5 | 271 | 9947 | 107 / 687 / 1133 |
+| Query | 49.3 | 594 | 103.2 | 275 | 10130 | 109 / 558 / 1099 |
+| Connection | 49.3 | 600 | 63.5 | 561 | 3705 | 401 / 1148 / 1386 |
+
+All four runs passed the continuity and HTTP checks with 60 observed
+subscriptions and zero reported tick errors. Each processed 145,452 input
+records and drained all four groups with an empty dead-letter topic.
+Anomaly counts varied from zero to two across runs.
+
+Sharing reduced the median and p95 gaps in both pairs. HTTP p95 increased
+in both pairs and the p99 update gap increased in the first. The API sent
+more than twice as many updates while serving reads. Measure HTTP costs
+under mixed viewports before extrapolating. Distinct queries still require
+separate reads. These intervals exclude source age and browser rendering.

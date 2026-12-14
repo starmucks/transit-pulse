@@ -46,6 +46,31 @@ public sealed class VehicleViewportReaderTests(RedisFixture redis) : IClassFixtu
     }
 
     [Fact]
+    public async Task Rectangular_viewports_use_longitude_for_width_and_latitude_for_height()
+    {
+        const string feed = "hsl-rectangle";
+        var writer = new VehicleGeoStore(_connection!);
+        var at = DateTimeOffset.UtcNow;
+        await writer.UpsertManyAsync(
+            [
+                Enriched(feed, "west", 24.91, 60.17, "1009", at),
+                Enriched(feed, "east", 24.99, 60.17, "1009", at),
+                Enriched(feed, "north", 24.95, 60.19, "1009", at),
+                Enriched(feed, "south", 24.95, 60.15, "1009", at),
+            ],
+            Ct);
+
+        var reader = new VehicleViewportReader(_connection!);
+        var wide = new GeoBoundingBox(24.90, 60.16, 25.00, 60.18);
+        var tall = new GeoBoundingBox(24.93, 60.14, 24.97, 60.20);
+        var horizontal = await reader.ListInBoxAsync(feed, wide, null, 50, Ct);
+        var vertical = await reader.ListInBoxAsync(feed, tall, null, 50, Ct);
+
+        Assert.Equal(["east", "west"], horizontal.Select(v => v.VehicleId).Order(StringComparer.Ordinal));
+        Assert.Equal(["north", "south"], vertical.Select(v => v.VehicleId).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task List_filters_by_route_id()
     {
         const string feed = "hsl-route";
