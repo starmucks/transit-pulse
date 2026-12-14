@@ -6,6 +6,7 @@
 
 ## Сделано
 - **8.3.** [Stop event GET p95](benchmarks.md#stop-event-request-profile) fell from 90-117 ms to 26 ms after reusing immutable catalogue rows. [Map measurements](benchmarks.md#mixed-map-viewports)
+- **8.4.** [Helm replay](../deploy/helm/README.md) verified through the web proxy on local kind and in [GitHub Actions](https://github.com/starmucks/transit-pulse/actions/runs/49375059616/job/151957988736).
 - **8.2.** [Public status page](stages/stage-8.md#public-service-status) verified locally. Public hosting remains in 8.4.
 - **8.2.** [Kafka trace and write failure recovery](stages/stage-8.md#position-trace-and-recovery) verified in Tempo and Grafana.
 - **8.2.** [Local Grafana dashboard](demo-compose.md#local-replay-dashboard) verified with four services and one map subscription. [Capture](stages/stage-8.md#82-telemetry-and-health-dashboard)

@@ -120,3 +120,29 @@ jobs:
       - run: dotnet publish src/TransitPulse.Ingestor -r linux-x64 -c Release -o publish
 
       - run: ./publish/TransitPulse.Ingestor --self-test
+
+  helm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci && npm run build
+        working-directory: web
+      - name: Install kind and Helm
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64 -o kind
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind" | sha256sum --check
+          chmod +x kind
+          curl -fsSL --retry 3 https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz -o helm.tar.gz
+          echo "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656  helm.tar.gz" | sha256sum --check
+          tar -xzf helm.tar.gz --strip-components=1 linux-amd64/helm
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: python3 deploy/helm/smoke.py

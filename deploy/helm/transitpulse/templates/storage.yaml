@@ -1,0 +1,26 @@
+{{- $pg := randAlphaNum 32 }}
+{{- $redis := randAlphaNum 32 }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: storage
+stringData:
+  POSTGRES_PASSWORD: {{ $pg | quote }}
+  REDISCLI_AUTH: {{ $redis | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: connections
+stringData:
+  ConnectionStrings__transitpulse: Host=postgres;Database=transitpulse;Username=postgres;Password={{ $pg }}
+  ConnectionStrings__redis: redis:6379,password={{ $redis }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: extensions
+data:
+  init.sql: |
+    CREATE EXTENSION IF NOT EXISTS timescaledb;
+    CREATE EXTENSION IF NOT EXISTS postgis;

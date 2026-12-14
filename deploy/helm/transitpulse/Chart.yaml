@@ -1,0 +1,4 @@
+apiVersion: v2
+name: transitpulse
+description: Disposable HSL archive replay for kind
+version: 0.1.0
