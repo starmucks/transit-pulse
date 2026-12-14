@@ -2,6 +2,10 @@
 
 - **Fourth deployable unit** (ADR-0009) — REST catalogue, observed stop and punctuality reads, SignalR map deltas,
   and internal gRPC arrival prediction.
+- **Map activity.** `GET /api/v1/map/activity` returns the current subscription count, changes
+  per completed second (oldest first, at most 60) and the number of failed map ticks in that
+  window. Each API process keeps its own in-memory window, reset on restart. Counts include
+  additions, updates and removals sent to each viewport. No vehicle or connection IDs are returned.
 - **Read-only GTFS.** `GtfsCatalogueReader` locks `gtfs.routes` / `stops` / `trips` / `shapes` in ACCESS SHARE, then
   chooses the active snapshot, then reads (same rule as `TripScheduleReader`, ADR-0008). Never cache a `snapshot_id`
   across requests without putting it in the cache key.

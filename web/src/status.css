@@ -1,0 +1,80 @@
+.service-page {
+  height: 100%;
+  overflow: auto;
+  background: linear-gradient(155deg, #f8f6ef, var(--paper));
+  font-variant-numeric: tabular-nums;
+}
+
+.service-body {
+  width: min(52rem, 92%);
+  margin: auto;
+  padding: clamp(1rem, 4vw, 2rem) 0;
+}
+
+.service-body header, .service-heading, .service-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.service-body header { padding-bottom: 1.2rem; border-bottom: 1px solid #b7c8ca; }
+.service-body .brand { font-size: 1.55rem; }
+.service-body a { color: var(--accent); text-underline-offset: 4px; }
+.service-body h1, .service-body h2, .service-body dd { font-family: var(--font-display); }
+.service-body h1 { font-size: clamp(2.2rem, 6vw, 3.5rem); letter-spacing: -0.045em; margin: 0.6em 0 0.45em; }
+.service-body h2 { font-size: 1.45rem; margin: 0; }
+.service-body p, .service-body footer, .service-heading span, .service-body dt {
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.service-body section {
+  padding: clamp(1rem, 3vw, 1.5rem);
+  margin-bottom: 1rem;
+  background: #fff;
+  border: 1px solid #d5e0df;
+  border-radius: 1rem;
+}
+
+.service-body p { margin: 1rem 0 0; }
+.service-check p { margin: 0.2rem 0 0; }
+.service-check strong[role] {
+  border-radius: 2rem;
+  padding: 0.45rem 0.85rem;
+  background: #fcebf0;
+  color: #962744;
+  white-space: nowrap;
+}
+.service-check strong[data-state="Healthy"] { background: #dbf5eb; color: #056155; }
+.service-check strong[data-state="Checking…"] { background: var(--paper); color: var(--ink-muted); }
+.service-check strong[role]::before { content: '●'; margin-right: 0.4rem; }
+.service-body dl {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 1.3rem 0;
+  gap: 0.75rem;
+  padding: 1rem 0;
+  border-block: 1px solid var(--paper);
+}
+.service-body dl > div { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+.service-body dd { overflow-wrap: anywhere; margin: 0.3rem 0 0; font-size: clamp(1.65rem, 5vw, 2.4rem); }
+.service-body .warning, .service-activity p.warning { color: var(--warn); }
+.service-bars {
+  height: 8rem;
+  display: flex;
+  align-items: end;
+  gap: 2px;
+  margin: 1rem 0 0.4rem;
+  background: repeating-linear-gradient(to bottom, var(--paper) 0 1px, transparent 1px 25%);
+  border-bottom: 1px solid #acbfbe;
+}
+.service-bars i { flex: 1; background: var(--accent); border-radius: 3px 3px 0 0; }
+@media (max-width: 32rem) {
+  .service-body dt { font-size: 0.8rem; overflow-wrap: anywhere; }
+  .service-body dd { font-size: 1.4rem; }
+  .service-check { align-items: flex-start; }
+  .service-body .brand { font-size: 1.25rem; }
+  .service-body a, .service-check strong[role] { font-size: 0.8rem; }
+}

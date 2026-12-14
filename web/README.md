@@ -5,6 +5,10 @@ React + TypeScript + Vite live map (stage 3.6–3.7, 4.3). MapLibre GL JS **v5**
 `TransitPulse.Api` (`/hubs/vehicles`, ADR-0017). Marker colours encode delay; the
 client drops deltas whose `generation` does not match the last `Subscribe`.
 
+**Status** opens `/status` in a separate tab and leaves the map subscribed.
+The [service status page](../docs/demo-compose.md#public-service-status)
+uses the same HTTP proxy as the map. It requires no telemetry backend.
+
 The map includes:
 
 - GTFS stop markers open a card with upcoming GTFS calls and supported Helsinki
