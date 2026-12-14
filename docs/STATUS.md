@@ -2,7 +2,7 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Updated:** 2026-12-13 · **Stage 8** · Observability and archive load baseline
+**Updated:** 2026-12-14 · **Stage 8** · Observability and archive load baseline
 
 ## Сделано
 - **8.1.** The [peak hour at ×10](benchmarks.md#peak-hour-at-ten-times-speed) took 714.50 s to drain. Worker lag grew and C2 remains open. At ×1, both Worker variants had a median marker movement gap of 1.001 s. Scheduled release to render p95 was 1,008 ms in the control and 903 ms with the Redis buffer change. [Cadence](benchmarks.md#map-cadence-at-normal-replay-speed) · [×10 experiment](benchmarks.md#position-history-and-repeated-redis-writes)
