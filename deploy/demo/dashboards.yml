@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: Transit Pulse
+    type: file
+    options:
+      path: /otel-lgtm/replay.json
