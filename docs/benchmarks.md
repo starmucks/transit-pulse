@@ -1534,3 +1534,32 @@ in both pairs and the p99 update gap increased in the first. The API sent
 more than twice as many updates while serving reads. Measure HTTP costs
 under mixed viewports before extrapolating. Distinct queries still require
 separate reads. These intervals exclude source age and browser rendering.
+
+### Mixed map viewports
+
+On 2026-12-14, the [five-minute HSL replay](#map-and-api-load) ran at
+1x with the API from #163. After the same 1/1 warm-up, keep `MAPS=60`
+and `READERS=20`. Run [the script](../load/README.md) once per row with
+`VIEWPORTS` set to the box count. Leave three seconds between steps.
+Each box covers the same area with a different longitude offset.
+The boxes overlap but only identical queries can share a read.
+
+| Boxes | Start (s) | GETs | GET p95 (ms) | Shapes / events / incidents p95 (ms) | Updates | Gap p50 / p95 (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 49.1 | 582 | 124.9 | 84.2 / 150.7 / 125.5 | 10200 | 108 / 527 |
+| 6 | 83.4 | 593 | 101.0 | 43.0 / 147.0 / 71.2 | 10067 | 110 / 489 |
+| 60 | 117.6 | 600 | 52.4 | 27.4 / 68.7 / 37.5 | 3415 | 419 / 1240 |
+| 60 | 151.7 | 600 | 62.1 | 23.2 / 69.7 / 38.7 | 3476 | 443 / 1165 |
+| 6 | 185.9 | 600 | 50.8 | 21.8 / 58.6 / 21.3 | 11160 | 114 / 318 |
+| 1 | 220.1 | 596 | 84.5 | 44.0 / 101.2 / 60.1 | 11580 | 104 / 324 |
+
+All six steps reached 60 subscriptions and passed the HTTP and stream
+checks. The observer saw no failed ticks. All four consumer groups drained
+after 365,163 input records and the dead-letter topic remained empty.
+
+With ten connections per box, the median gap stayed between 110 and
+114 ms. With one connection per box, both medians exceeded
+400 ms. Stop events had the highest HTTP p95 on every step. The two
+six-box steps differed by 50 ms in aggregate HTTP p95. Each sampled a
+different archive interval. Repeat a fixed interval and time the stop
+events handler separately before attributing the difference to map traffic.

@@ -28,7 +28,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Check HTTP p95 with mixed map viewports after the [shared read change](stages/stage-8.md#83-api-and-signalr-load).
+1. Profile stop events on a fixed replay interval. They had the highest HTTP p95 in all six [mixed viewport steps](benchmarks.md#mixed-map-viewports).
 2. Check three-city lag during a live weekday peak and measure [live source-to-map latency](stages/stage-8.md#81-archive-replay-baseline).
 3. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
