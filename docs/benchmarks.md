@@ -1459,9 +1459,9 @@ At 60 subscriptions the API still served reads at p95 49 ms, while the
 median interval between map updates reached 516 ms. Each step sampled a
 different part of the archive and changed both reader and map counts.
 This is one local run with no estimate of maximum capacity or live C3.
-The [ticker](../src/TransitPulse.Api/Map/MapDeltaTicker.cs) awaits each
-viewport read in turn. Measure the cost of those repeated reads and delta
-calculation separately before attributing the slowdown to either one.
+This run used the original sequential reads and transposed Redis box
+dimensions. The [follow-up](#map-viewport-cost) uses the corrected box
+for both variants.
 
 ### Map stream continuity check
 
@@ -1476,3 +1476,30 @@ map and one reader, then 60 maps and 20 readers. The larger step received
 968 matching updates and completed 576 HTTP reads with all 876 checks
 passing. Other tests ran concurrently, so this run verifies the check
 only. The timing table above uses the original run.
+
+## Map viewport cost
+
+On 2026-12-14, the [map benchmarks](../benchmarks/TransitPulse.Benchmarks/Program.cs)
+ran on Windows 10 with an i7-6700HQ, .NET 10.0.16 and Redis 8.8.3 in Docker.
+Run from the repository root with Docker available.
+
+```powershell
+dotnet run -c Release --project benchmarks/TransitPulse.Benchmarks -- --filter '*MapBenchmarks*' --job short --artifacts artifacts/map-bdn
+```
+
+The fixture fills the k6 box with a grid of vehicles. Redis takes height
+before width in the .NET client. Swapping them lost 40 of 200 vehicles
+on this grid. Setup checks both snapshots and a 20% update rate.
+Reading includes GEOSEARCH, pipelined hashes and decoding. Diff starts
+with two independent snapshots in memory. Neither includes SignalR sends.
+
+| Vehicles | Operation | Mean (us) | Std dev (us) | Allocated (KiB) |
+| ---: | --- | ---: | ---: | ---: |
+| 200 | Read | 5809.36 | 813.93 | 513.22 |
+| 200 | Diff | 17.44 | 1.28 | 8.09 |
+| 500 | Read | 10494.63 | 1129.39 | 1271.48 |
+| 500 | Diff | 44.29 | 1.92 | 16.83 |
+
+The short job uses three measured iterations. The difference in scale
+supports testing shared reads for identical queries. The absolute means
+depend on Docker networking and host load.

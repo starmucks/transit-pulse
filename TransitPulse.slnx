@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/TransitPulse.Benchmarks/TransitPulse.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/TransitPulse.Api/TransitPulse.Api.csproj" />
     <Project Path="src/TransitPulse.AppHost/TransitPulse.AppHost.csproj" />
