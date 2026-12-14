@@ -9,7 +9,7 @@
 | Telemetry | Ingestor, Processor, Worker and API share OpenTelemetry setup. Aspire supplies the OTLP endpoint locally. The services emit feed, processing, storage and map metrics. | Verify exported signals under load, follow a position across service boundaries and publish a health dashboard. |
 | Throughput | The benchmarks record earlier Processor-only rates and live lag. The replay regression checks golden stop events on one Helsinki tram route. | Measure the current pipeline at ×10 and ×50 using a fixed archive window. Record Kafka lag and resource use alongside throughput. |
 | Map latency | The browser probe measures source-to-map latency and segment ages. The latest published Helsinki window reached p95 1.22 s. | Repeat the end-to-end measurement under load and record latency and errors for API and SignalR clients. |
-| Deployment | The demo Compose stack serves a local archive replay. ADR-0016 describes on-demand public hosting. | Rehearse the deploy and teardown on a production-shaped host after approval, verify HTTPS and validate Helm on kind in CI. |
+| Deployment | The demo Compose stack serves a local archive replay. ADR-0016 describes on-demand public hosting. | Rehearse the deploy and teardown on a production-shaped host after approval, and verify HTTPS. |
 
 [Shared telemetry setup](../../src/TransitPulse.ServiceDefaults/ServiceDefaultsExtensions.cs) ·
 [Benchmarks](../benchmarks.md) · [Demo Compose](../demo-compose.md) ·
@@ -184,10 +184,12 @@ Live source-to-map latency remains open.
 - [x] Install the [replay chart](../../deploy/helm/README.md) on local kind and verify
   the archived arrival at stop `1171413` through Caddy. Processor waits until the
   API recognizes the stop so the first schedule read follows GTFS import.
-- [ ] Confirm the [Helm job](../../.github/workflows/ci.yml) on a hosted CI runner.
+- [x] Confirm the [Helm job](../../.github/workflows/ci.yml) on a hosted CI runner.
+  The [kind replay](https://github.com/starmucks/transit-pulse/actions/runs/49375059616/job/151957988736) passed on Ubuntu 24.04.
 
 ## Stage acceptance
 
 - [ ] Publish throughput, lag and latency results with inputs and reproduction steps.
 - [x] Show the health dashboard and the distributed trace locally.
-- [ ] Verify the production-shaped Compose deployment and the Helm CI run.
+- [x] Verify the Helm CI run.
+- [ ] Verify the production-shaped Compose deployment.
