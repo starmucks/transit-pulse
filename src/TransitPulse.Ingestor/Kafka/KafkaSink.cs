@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text;
 using Confluent.Kafka;
 using TransitPulse.Domain;
 using TransitPulse.Ingestor.Normalization;
@@ -18,6 +20,9 @@ internal sealed partial class KafkaSink : IPositionSink, IDisposable
     /// <summary>How long shutdown waits for buffered messages to be delivered.</summary>
     internal static readonly TimeSpan FlushTimeout = TimeSpan.FromSeconds(10);
 
+    private static readonly ActivitySource _traces = new("TransitPulse.Ingestor");
+    private readonly int _traceEvery;
+    private long _sequence;
     private readonly IProducer<string, byte[]> _producer;
     private readonly string _topic;
     private readonly TimeProvider _timeProvider;
@@ -37,8 +42,10 @@ internal sealed partial class KafkaSink : IPositionSink, IDisposable
     /// <param name="topic">Topic to publish to.</param>
     /// <param name="timeProvider">Clock for the back-off while the local buffer is full.</param>
     /// <param name="logger">Log for delivery and broker errors.</param>
-    public KafkaSink(ProducerConfig config, string topic, TimeProvider timeProvider, ILogger<KafkaSink> logger)
+    /// <param name="traceEvery">Position sampling interval, or zero to disable tracing.</param>
+    public KafkaSink(ProducerConfig config, string topic, TimeProvider timeProvider, ILogger<KafkaSink> logger, int traceEvery = 0)
     {
+        _traceEvery = traceEvery;
         _topic = topic;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -73,7 +80,17 @@ internal sealed partial class KafkaSink : IPositionSink, IDisposable
 
         foreach (var position in positions)
         {
+            using var trace = _traceEvery > 0 && _sequence++ % _traceEvery == 0
+                ? _traces.StartActivity("position enqueue", ActivityKind.Producer)
+                : null;
             var message = new Message<string, byte[]> { Key = PositionMessage.Key(position), Value = PositionMessage.Value(position) };
+            if (trace is { Recorded: true, Id: { } id })
+            {
+                trace.SetTag("messaging.destination.name", _topic);
+                trace.SetTag("transitpulse.feed", position.FeedId);
+                message.Headers = new Headers { { "traceparent", Encoding.ASCII.GetBytes(id) } };
+            }
+
             while (!TryProduce(message))
             {
                 await Task.Delay(QueueFullBackoff, _timeProvider, cancellationToken);

@@ -21,8 +21,8 @@ at ingestion, `transitpulse.processor.lag` and
 `transitpulse.worker.positions_lag_time` at storage and
 `transitpulse_map_subscribers` in the API. The API exposes `/health`.
 The optional [local dashboard](../demo-compose.md#local-replay-dashboard)
-receives OTLP. The initial Kafka position message still needs trace context
-to connect its downstream spans.
+receives OTLP. Sampled positions carry trace context through the raw and
+enriched Kafka topics.
 
 ## 8.1 Archive replay baseline
 
@@ -95,7 +95,7 @@ timestamps for replay measurements.
 - [x] Capture telemetry from a local replay with the four deployable services.
   Graph feed rate, normalized positions, consumer lag, Worker write errors
   and map activity.
-- [ ] Verify a trace across the Ingestor, Kafka and downstream services.
+- [x] Verify a trace across the Ingestor, Kafka and downstream services.
   Exercise one failure and verify the corresponding dashboard and alert.
 - [ ] Publish a health view suitable for the public demo.
 
@@ -106,9 +106,42 @@ at ×5 and one Chrome viewport. The Ingestor read 470,504 records and
 published 365,163 positions. It exited after 62.71 s. All four consumer
 groups reached zero committed lag after 144.68 s. The dead-letter topic
 was empty. All eight queries returned data. No write failures were
-recorded. Failure injection and alert verification remain open.
+recorded in this baseline.
 
 ![Local Grafana replay with one map subscription](../images/stage8-replay-dashboard.png)
+
+### Position trace and recovery
+
+The timings and screenshot below used the original counter comparison.
+The current rule reads a 30-second failure indicator from each Worker.
+
+The [trace and alert check](../demo-compose.md#trace-a-position) repeated
+the five-minute ×5 run with one sample per 1,000 positions and two
+temporary write failures in an isolated database. One Tempo trace
+contained the following spans. The two writes share the buffer span as
+their parent. Offsets are relative to the start of enqueue.
+
+| Span | Start (ms) | Duration (ms) |
+|---|---:|---:|
+| Ingestor enqueue | 0 | 0.023 |
+| Processor process | 399.26 | 0.070 |
+| Worker buffer | 98,350.94 | 0.014 |
+| Redis flush, 5,022 positions | 98,379.74 | 320.52 |
+| Timescale flush, 493 positions | 98,700.30 | 743.86 |
+
+The Processor finished this message about 98 s before the Worker picked it
+up. The position sink paused consumption while retrying failed batches.
+Grafana reported firing at 10.54 s and 99.47 s after Ingestor launch and
+recovery at 70.26 s and 140.29 s. All four groups reached zero committed
+lag by 169.82 s. The dead-letter topic remained empty.
+
+![Two write failures and recoveries on panel 4](../images/stage8-write-alert.png)
+
+The affected batches had no sampled failure spans in the ×5 capture.
+A separate replay of the first second at ×1 sampled all 1,233 positions.
+One trace contained one Redis flush, 48 failed Timescale attempts and a
+successful retry. All writes had the same buffer parent. The replay reused
+the database, so a successful retry may encounter an existing row.
 
 ## 8.3 API and SignalR load
 

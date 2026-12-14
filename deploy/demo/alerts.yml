@@ -1,0 +1,39 @@
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: Position storage
+    folder: Transit Pulse
+    interval: 10s
+    rules:
+      - uid: transitpulse-position-writes
+        title: Position write failures
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          __dashboardUid__: transitpulse-replay
+          __panelId__: "4"
+          summary: Worker reported new Redis or TimescaleDB position write failures.
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 60, to: 0}
+            model:
+              refId: A
+              instant: true
+              range: false
+              expr: |
+                max(last_over_time(transitpulse_worker_positions_recent_write_failure{job="TransitPulse.Worker"}[15s])) or vector(0)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+                  operator: {type: and}
+                  query: {params: [B]}
+                  reducer: {type: last, params: []}
+                  type: query

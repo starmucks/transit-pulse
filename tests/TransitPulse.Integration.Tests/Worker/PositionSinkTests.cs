@@ -3,6 +3,7 @@ using Confluent.Kafka;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using StackExchange.Redis;
 using TransitPulse.Domain;
 using TransitPulse.Infrastructure.Database;
@@ -50,6 +51,39 @@ public sealed class PositionSinkTests :
         _redisConnection?.Dispose();
         _services.Dispose();
         return ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public void Old_failures_expire_even_when_no_metrics_are_collected()
+    {
+        var clock = new FakeTimeProvider();
+        var factory = _services.GetRequiredService<IMeterFactory>();
+        var metrics = new PositionSinkMetrics(factory, clock);
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, subscriber) =>
+        {
+            if (instrument.Meter.Scope == factory && instrument.Name == "transitpulse.worker.positions_recent_write_failure")
+            {
+                subscriber.EnableMeasurementEvents(instrument);
+            }
+        };
+        var value = -1;
+        listener.SetMeasurementEventCallback<int>((_, sample, _, _) => value = sample);
+        listener.Start();
+        listener.RecordObservableInstruments();
+        Assert.Equal(0, value);
+        metrics.RedisError();
+        listener.RecordObservableInstruments();
+        Assert.Equal(1, value);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        listener.RecordObservableInstruments();
+        Assert.Equal(0, value);
+        metrics.PostgresError();
+        listener.RecordObservableInstruments();
+        Assert.Equal(1, value);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        listener.RecordObservableInstruments();
+        Assert.Equal(0, value);
     }
 
     [Fact]
@@ -161,7 +195,7 @@ public sealed class PositionSinkTests :
         IVehiclePositionStore positions,
         IVehicleGeoStore geo)
     {
-        var metrics = new PositionSinkMetrics(_services.GetRequiredService<IMeterFactory>());
+        var metrics = new PositionSinkMetrics(_services.GetRequiredService<IMeterFactory>(), TimeProvider.System);
         var sink = new PositionSink(
             Options.Create(new WorkerKafkaOptions
             {

@@ -11,6 +11,9 @@ internal sealed class KafkaOptions
     /// <summary>Comma-separated <c>host:port</c> list of brokers to connect to first.</summary>
     public string BootstrapServers { get; set; } = "";
 
+    /// <summary>Trace the first position and every Nth thereafter. Zero disables position tracing.</summary>
+    public int TraceEvery { get; set; }
+
     /// <summary>Topic for normalized positions.</summary>
     public string PositionsTopic { get; set; } = Topics.PositionsRaw.Name;
 

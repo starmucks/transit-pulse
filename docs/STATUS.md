@@ -5,6 +5,7 @@
 **Updated:** 2026-12-14 · **Stage 8.2** · Telemetry and health dashboard
 
 ## Сделано
+- **8.2.** [Kafka trace and write failure recovery](stages/stage-8.md#position-trace-and-recovery) verified in Tempo and Grafana.
 - **8.2.** [Local Grafana dashboard](demo-compose.md#local-replay-dashboard) verified with four services and one map subscription. [Capture](stages/stage-8.md#82-telemetry-and-health-dashboard)
 - **8.1.** The [peak hour at ×10](benchmarks.md#peak-hour-at-ten-times-speed) took 714.50 s to drain. Worker lag grew and C2 remains open. At ×1, both Worker variants had a median marker movement gap of 1.001 s. Scheduled release to render p95 was 1,008 ms in the control and 903 ms with the Redis buffer change. [Cadence](benchmarks.md#map-cadence-at-normal-replay-speed) · [×10 experiment](benchmarks.md#position-history-and-repeated-redis-writes)
 - **Stage 7 complete.** Helsinki model forecasts are available on vehicle and stop cards. The archive demo compares three forecasts against the recorded arrival. [Acceptance](stages/stage-7.md#stage-acceptance) · [Release v0.7](https://github.com/starmucks/transit-pulse/releases/tag/v0.7)
@@ -25,7 +26,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Trace one position through Kafka and verify a failure alert.
+1. Prepare a public health view with aggregate metrics only.
 2. Check three-city lag during a live weekday peak and measure [live source-to-map latency](stages/stage-8.md#81-archive-replay-baseline).
 3. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 

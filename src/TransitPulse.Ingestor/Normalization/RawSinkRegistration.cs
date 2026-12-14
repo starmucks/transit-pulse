@@ -76,6 +76,7 @@ internal static class RawSinkRegistration
             .BindConfiguration(KafkaOptions.SectionName)
             .Validate(o => !string.IsNullOrWhiteSpace(o.BootstrapServers), "Kafka:BootstrapServers is required in full mode.")
             .Validate(o => !string.IsNullOrWhiteSpace(o.PositionsTopic), "Kafka:PositionsTopic is required.")
+            .Validate(o => o.TraceEvery >= 0, "Kafka:TraceEvery cannot be negative.")
             .Validate(o => o.PositionsPartitions > 0, "Kafka:PositionsPartitions must be positive.")
             // retention.ms=0 would let the broker delete positions almost as soon as they arrive.
             .Validate(o => o.PositionsRetention > TimeSpan.Zero, "Kafka:PositionsRetention must be positive.")
@@ -89,7 +90,8 @@ internal static class RawSinkRegistration
                 new ProducerConfig { BootstrapServers = options.BootstrapServers, ClientId = "transitpulse-ingestor" },
                 options.PositionsTopic,
                 provider.GetRequiredService<TimeProvider>(),
-                provider.GetRequiredService<ILogger<KafkaSink>>());
+                provider.GetRequiredService<ILogger<KafkaSink>>(),
+                options.TraceEvery);
         });
         return services.AddSingleton<IRawSink>(provider => new NormalizingSink(
             // A replay written back would land next to the files it reads: the archive lays files out by receive time.
