@@ -24,11 +24,27 @@ public sealed partial class MapDeltaTicker(
         using var timer = new PeriodicTimer(_period, time);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            foreach (var (subscription, lastSent, generation) in registry.Snapshot())
+            await TickAsync(stoppingToken);
+        }
+    }
+
+    internal async Task TickAsync(CancellationToken stoppingToken)
+    {
+        var groups = registry.Snapshot().GroupBy(row =>
+            (row.Subscription.FeedId, row.Subscription.Box, row.Subscription.RouteId));
+        foreach (var group in groups)
+        {
+            // Share only successful reads within this tick. Each connection keeps its own generation and delta.
+            IReadOnlyList<MapVehicle>? current = null;
+            foreach (var (subscription, lastSent, generation) in group)
             {
+                stoppingToken.ThrowIfCancellationRequested();
                 try
                 {
-                    await TickOneAsync(subscription, lastSent, generation, stoppingToken);
+                    current ??= await viewport.ListInBoxAsync(
+                        group.Key.FeedId, group.Key.Box, group.Key.RouteId,
+                        MapViewportLimits.MaxVehiclesPerFrame, stoppingToken);
+                    await PublishAsync(subscription, lastSent, generation, current, stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -43,19 +59,13 @@ public sealed partial class MapDeltaTicker(
         }
     }
 
-    private async Task TickOneAsync(
+    private async Task PublishAsync(
         MapSubscription subscription,
         IReadOnlyDictionary<string, MapVehicle> lastSent,
         long generation,
+        IReadOnlyList<MapVehicle> current,
         CancellationToken cancellationToken)
     {
-        var current = await viewport.ListInBoxAsync(
-            subscription.FeedId,
-            subscription.Box,
-            subscription.RouteId,
-            MapViewportLimits.MaxVehiclesPerFrame,
-            cancellationToken);
-
         if (current.Count >= MapViewportLimits.MaxVehiclesPerFrame)
         {
             metrics.Truncated();
@@ -88,16 +98,6 @@ public sealed partial class MapDeltaTicker(
         await hub.Clients.Client(subscription.ConnectionId).SendAsync(ClientMethod, stamped, cancellationToken);
         metrics.DeltaPublished(stamped.Added.Count, stamped.Updated.Count, stamped.Removed.Count);
     }
-
-    /// <summary>
-    /// Runs one tick for tests. Production uses <see cref="ExecuteAsync"/> with a periodic timer.
-    /// </summary>
-    internal Task TickOnceForTestsAsync(
-        MapSubscription subscription,
-        IReadOnlyDictionary<string, MapVehicle> lastSent,
-        long generation,
-        CancellationToken cancellationToken) =>
-        TickOneAsync(subscription, lastSent, generation, cancellationToken);
 
     /// <summary>Test hook: runs after a successful <see cref="MapSubscriptionRegistry.ReplaceLastSent"/>.</summary>
     internal Action? AfterSuccessfulCasForTests { get; set; }

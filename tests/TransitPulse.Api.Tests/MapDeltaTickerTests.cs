@@ -17,6 +17,56 @@ public sealed class MapDeltaTickerTests
         new ServiceCollection().AddMetrics().BuildServiceProvider();
 
     [Fact]
+    public async Task Tick_shares_only_identical_queries_and_keeps_each_connections_history()
+    {
+        var registry = new MapSubscriptionRegistry();
+        var first = new MapSubscription("c1", "hsl", _boxA, null);
+        registry.Set(first);
+        registry.Set(first with { ConnectionId = "c2" });
+        registry.Set(first with { ConnectionId = "c3", Box = _boxB });
+        registry.Set(first with { ConnectionId = "c4", FeedId = "mbta" });
+        registry.Set(first with { ConnectionId = "c5", RouteId = "1009" });
+        var hub = new RecordingHubContext();
+        var reads = 0;
+        var viewport = new FixedViewport([Vehicle("v1", 24.95, 60.15)]) { OnListed = () => reads++ };
+        var ticker = CreateTicker(registry, hub, viewport);
+
+        await ticker.TickAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(4, reads);
+        Assert.Equal(5, hub.Sent.Count);
+
+        hub.Sent.Clear();
+        registry.Set(first);
+        await ticker.TickAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(8, reads);
+        var frame = Assert.Single(hub.Sent);
+        Assert.Equal("c1", frame.ConnectionId);
+        Assert.Equal(2, Assert.IsType<MapVehicleDelta>(frame.Arg).Generation);
+    }
+
+    [Fact]
+    public async Task Failed_read_does_not_prevent_another_subscriber_from_retrying()
+    {
+        var registry = new MapSubscriptionRegistry();
+        registry.Set(new MapSubscription("c1", "hsl", _boxA, null));
+        registry.Set(new MapSubscription("c2", "hsl", _boxA, null));
+        var hub = new RecordingHubContext();
+        var viewport = new FixedViewport([Vehicle("v1", 24.95, 60.15)]);
+        viewport.OnListed = () =>
+        {
+            viewport.OnListed = null;
+            throw new TimeoutException();
+        };
+        var ticker = CreateTicker(registry, hub, viewport);
+
+        await ticker.TickAsync(TestContext.Current.CancellationToken);
+        var first = Assert.Single(hub.Sent);
+        hub.Sent.Clear();
+        await ticker.TickAsync(TestContext.Current.CancellationToken);
+        Assert.NotEqual(first.ConnectionId, Assert.Single(hub.Sent).ConnectionId);
+    }
+
+    [Fact]
     public async Task Tick_skips_SendAsync_when_Subscribe_lands_after_CAS()
     {
         var registry = new MapSubscriptionRegistry();
@@ -28,11 +78,7 @@ public sealed class MapDeltaTickerTests
         ticker.AfterSuccessfulCasForTests = () =>
             registry.Set(new MapSubscription("c1", "hsl", _boxB, RouteId: null));
 
-        await ticker.TickOnceForTestsAsync(
-            new MapSubscription("c1", "hsl", _boxA, RouteId: null),
-            new Dictionary<string, MapVehicle>(StringComparer.Ordinal),
-            generation,
-            TestContext.Current.CancellationToken);
+        await ticker.TickAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(hub.Sent);
         Assert.Equal(2L, registry.GetGeneration("c1"));
@@ -45,7 +91,6 @@ public sealed class MapDeltaTickerTests
     {
         var registry = new MapSubscriptionRegistry();
         registry.Set(new MapSubscription("c1", "hsl", _boxA, RouteId: null));
-        var generation = Assert.Single(registry.Snapshot()).Generation;
 
         var hub = new RecordingHubContext();
         var viewport = new FixedViewport([Vehicle("v1", 24.95, 60.15)])
@@ -54,11 +99,7 @@ public sealed class MapDeltaTickerTests
         };
         var ticker = CreateTicker(registry, hub, viewport);
 
-        await ticker.TickOnceForTestsAsync(
-            new MapSubscription("c1", "hsl", _boxA, RouteId: null),
-            new Dictionary<string, MapVehicle>(StringComparer.Ordinal),
-            generation,
-            TestContext.Current.CancellationToken);
+        await ticker.TickAsync(TestContext.Current.CancellationToken);
 
         Assert.Empty(hub.Sent);
         Assert.Equal(2L, registry.GetGeneration("c1"));
@@ -75,11 +116,7 @@ public sealed class MapDeltaTickerTests
         var hub = new RecordingHubContext();
         var ticker = CreateTicker(registry, hub, [Vehicle("v1", 24.95, 60.15)]);
 
-        await ticker.TickOnceForTestsAsync(
-            new MapSubscription("c1", "hsl", _boxA, RouteId: null),
-            new Dictionary<string, MapVehicle>(StringComparer.Ordinal),
-            generation,
-            TestContext.Current.CancellationToken);
+        await ticker.TickAsync(TestContext.Current.CancellationToken);
 
         var frame = Assert.Single(hub.Sent);
         Assert.Equal("c1", frame.ConnectionId);

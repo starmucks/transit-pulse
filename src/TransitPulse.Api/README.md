@@ -2,6 +2,8 @@
 
 - **Fourth deployable unit** (ADR-0009) — REST catalogue, observed stop and punctuality reads, SignalR map deltas,
   and internal gRPC arrival prediction.
+- **Map ticks.** Subscriptions with the same feed, exact bounding box and route filter share a successful
+  Redis read for one tick. Each connection keeps its own last frame and subscription generation.
 - **Map activity.** `GET /api/v1/map/activity` returns the current subscription count, changes
   per completed second (oldest first, at most 60) and the number of failed map ticks in that
   window. Each API process keeps its own in-memory window, reset on restart. Counts include

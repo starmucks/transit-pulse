@@ -1503,3 +1503,34 @@ with two independent snapshots in memory. Neither includes SignalR sends.
 The short job uses three measured iterations. The difference in scale
 supports testing shared reads for identical queries. The absolute means
 depend on Docker networking and host load.
+
+### Sharing identical viewport reads
+
+Repeat the [map load](#map-and-api-load) with the first two minutes of
+the same HSL archive (2026-11-04 06:00 to 06:02 UTC, end exclusive) at
+1x. Use the same GTFS snapshot, fresh storage and new Kafka topics for
+each run. After the 1/1 warm-up, run only the 60/20 step. All connections
+request the same box. The table follows execution order on 2026-12-14.
+
+Both variants use the corrected Redis dimensions. The control reads
+once per connection. The [updated ticker](../src/TransitPulse.Api/Map/MapDeltaTicker.cs)
+shares one successful read per distinct feed, exact box and route filter
+within each tick. Each connection computes its own delta.
+
+| Read scope | Start (s) | GETs | GET p95 (ms) | First update p95 (ms) | Updates | Gap p50 / p95 / p99 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Connection | 50.6 | 600 | 60.8 | 577 | 3867 | 402 / 967 / 1043 |
+| Query | 49.2 | 589 | 119.5 | 271 | 9947 | 107 / 687 / 1133 |
+| Query | 49.3 | 594 | 103.2 | 275 | 10130 | 109 / 558 / 1099 |
+| Connection | 49.3 | 600 | 63.5 | 561 | 3705 | 401 / 1148 / 1386 |
+
+All four runs passed the continuity and HTTP checks with 60 observed
+subscriptions and zero reported tick errors. Each processed 145,452 input
+records and drained all four groups with an empty dead-letter topic.
+Anomaly counts varied from zero to two across runs.
+
+Sharing reduced the median and p95 gaps in both pairs. HTTP p95 increased
+in both pairs and the p99 update gap increased in the first. The API sent
+more than twice as many updates while serving reads. Measure HTTP costs
+under mixed viewports before extrapolating. Distinct queries still require
+separate reads. These intervals exclude source age and browser rendering.
