@@ -22,16 +22,20 @@ The web image uses the demo Caddyfile. Both local image tags
 (`transitpulse/replay:smoke` and `transitpulse/web:smoke`) are replaced on each build.
 
 The script creates a single-node kind cluster with its own temporary kubeconfig.
+It ignores inherited `HELM_KUBE*` settings and pins Helm and kubectl to that context.
 Docker engines reporting cgroup v1 get a kubelet compatibility setting for this node only.
 The script loads the local images, installs the release, waits for the replay Job,
-runs Helm tests and uninstalls the release. It deletes the cluster on exit, including
-after test failures. Docker keeps the build cache and images.
+runs Helm tests and uninstalls the release. On failure it prints Pod status, warning
+events and up to 50 log lines per container, including the previous instance after a
+restart when available. It deletes the cluster on exit, including after test failures.
+Docker keeps the build cache and images.
 
 ## What passes
 
 Ingestor sends the first five minutes starting at 06:00 UTC on 2026-11-04 without pacing.
 Worker imports GTFS and stores stop events from Processor. The test Pod fetches the
-web page and health endpoint through Caddy, then waits for the recorded arrival of
+web page through Caddy and requires the exact `Healthy` response from `/health`.
+This catches the SPA fallback returning HTML with HTTP 200. It then waits for the recorded arrival of
 vehicle `40/403` at stop `1171413` through the public API route. The explicit archive
 timestamp keeps the query independent of the current date. This check covers event
 delivery. ETA model accuracy and browser rendering have separate acceptance checks.

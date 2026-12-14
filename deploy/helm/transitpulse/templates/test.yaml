@@ -18,7 +18,11 @@ spec:
         - -ec
         - |
           wget -T 5 -qO- http://web:8080/ | grep -F 'id="root"'
-          wget -T 5 -qO /dev/null http://web:8080/health
+          health=$(wget -T 5 -qO- http://web:8080/health)
+          if [ "$health" != "Healthy" ]; then
+            echo "Expected Healthy from /health" >&2
+            exit 1
+          fi
           url='http://web:8080/api/v1/feeds/hsl/stops/1171413/events?since=2026-11-04T06:00:00Z'
           expected='hsl/40/403/1009_20261102_Ke_1_0719/2026-11-04/26/arrival'
           until wget -T 5 -qO- "$url" | grep -Fq "$expected"; do sleep 2; done

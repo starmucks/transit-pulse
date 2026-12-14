@@ -1,5 +1,6 @@
 """Build the archive replay and exercise the chart in a disposable kind cluster."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -17,7 +18,11 @@ WEB = "transitpulse/web:smoke"
 
 
 def run(*args):
-    subprocess.run(args, cwd=ROOT, check=True)
+    env = None
+    if args[0] == "helm":
+        # Helm connection overrides take precedence over a private kubeconfig.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("HELM_KUBE")}
+    subprocess.run(args, cwd=ROOT, check=True, env=env)
 
 
 def build(directory):
@@ -41,28 +46,55 @@ def build(directory):
     run("docker", "build", "-t", WEB, "-f", CHART.parent / "Dockerfile.web", web)
 
 
+def diagnostics(context, kubeconfig):
+    def kubectl(*args, capture=False):
+        try:
+            return subprocess.run(
+                ["kubectl", "--kubeconfig", kubeconfig, "--context", context, "-n", "demo", *args],
+                stdout=subprocess.PIPE if capture else None, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f"Diagnostics unavailable: {error}", flush=True)
+            return None
+
+    kubectl("get", "pods", "-o", "wide")
+    kubectl("get", "events", "--field-selector=type=Warning")
+    result = kubectl("get", "pods", "-o", "json", capture=True)
+    if not result or result.returncode:
+        return
+    for pod in json.loads(result.stdout)["items"]:
+        status = pod.get("status", {})
+        for container in status.get("initContainerStatuses", []) + status.get("containerStatuses", []):
+            name = pod["metadata"]["name"]
+            logs = ["logs", name, "-c", container["name"], "--prefix", "--tail=50"]
+            if container.get("restartCount", 0):
+                print(f"Previous instance of {name}/{container['name']}", flush=True)
+                kubectl(*logs, "--previous")
+            if "waiting" not in container.get("state", {}):
+                kubectl(*logs)
+
+
 def smoke(directory):
     name = "tp-" + uuid.uuid4().hex[:10]
-    os.environ["KUBECONFIG"] = str(directory / "kubeconfig")
+    context = f"kind-{name}"
+    kubeconfig = directory / "kubeconfig"
+    helm = ["helm", "--kubeconfig", kubeconfig, "--kube-context", context, "-n", "demo"]
     config = []
     if subprocess.check_output(["docker", "info", "--format", "{{.CgroupVersion}}"]).strip() == b"1":
         config = ["--config", CHART.parent / "kind-cgroup-v1.yaml"]
     try:
         run("kind", "create", "cluster", "--name", name, "--image", NODE,
-            "--kubeconfig", os.environ["KUBECONFIG"], "--wait", "120s", *config)
+            "--kubeconfig", kubeconfig, "--wait", "120s", *config)
         run("kind", "load", "docker-image", "--name", name, APP, WEB)
-        run("helm", "install", "demo", CHART, "-n", "demo", "--create-namespace",
+        run(*helm, "install", "demo", CHART, "--create-namespace",
             "--wait", "--wait-for-jobs", "--timeout", "10m")
-        run("helm", "test", "demo", "-n", "demo", "--logs", "--timeout", "3m")
-        run("helm", "uninstall", "demo", "-n", "demo", "--wait")
+        run(*helm, "test", "demo", "--logs", "--timeout", "3m")
+        run(*helm, "uninstall", "demo", "--wait")
     except subprocess.CalledProcessError:
-        if not Path(os.environ["KUBECONFIG"]).is_file():
-            raise
-        subprocess.run(["kubectl", "-n", "demo", "get", "pods", "-o", "wide"])
-        subprocess.run(["kubectl", "-n", "demo", "get", "events", "--field-selector=type=Warning"])
+        if kubeconfig.is_file():
+            diagnostics(context, kubeconfig)
         raise
     finally:
-        run("kind", "delete", "cluster", "--name", name)
+        run("kind", "delete", "cluster", "--name", name, "--kubeconfig", kubeconfig)
 
 
 if __name__ == "__main__":
