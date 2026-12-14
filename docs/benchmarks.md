@@ -919,3 +919,501 @@ computed only for this measurement.
 - This is **not** the HSL 2.7 stop-feed match (class + ≤10 s p95). MBTA TripUpdates still carry no `delay` field
   (stage 1); ET/TU absolute times are predictions, not observed stop calls, so the timetable is the shared official
   baseline for both cities until a stop-call archive exists.
+
+## Stage 8 Ingestor replay baseline
+
+Measured on 2026-12-11 at `4a694d5` with a Windows .NET 10 Release build and
+local Redpanda `v26.2.4`, configured with one shard and a 1 GiB memory target.
+The input is the full HSL feed from 2026-11-04 06:00 to 06:05 UTC, end
+exclusive, from `hsl-20261104T06Z-0.parquet` (SHA-256
+`1e695c4c2b8c08c9a45ec9fb2c8e2a2f02cb45fb66df82a1c8d779c59e2eef78`).
+Each run used a fresh Kafka topic with 12 partitions.
+
+| Replay speed | Raw records | Replay source time | Raw records/s | Positions in Kafka | Process wall time | Kafka positions/s over process lifetime |
+|---|---:|---:|---:|---:|---:|---:|
+| ×10 | 470,504 | 30.01 s | 15,679 | 365,163 | 32.54 s | 11,220 |
+| ×50 | 470,504 | 14.57 s | 32,300 | 365,163 | 16.17 s | 22,577 |
+
+Kafka counts come from the sum of partition high watermarks minus starting
+offsets after shutdown. Both counts matched the Ingestor summary. The raw
+rate uses the replay source timer. The Kafka rate uses total process wall
+time, including startup and shutdown. A five-minute window takes about
+6 seconds at ideal ×50 pacing. The measured source took 14.57 seconds.
+The ×10 wall-time Kafka rate was below 12,000 positions/s. C2 acceptance
+still requires steady rates and lag from the connected pipeline.
+
+### Reproduce the baseline
+
+Run from the repository root with local Docker running. Use the full HSL
+archive root for the rates above. The
+[committed tram 9 fixture](../tests/TransitPulse.Replay.Tests/Fixtures/hsl-tram-9-hour/README.md)
+can use the same commands and timestamps with its own `archive` subdirectory.
+It produces 3,134 Kafka positions from 12,534 raw records at both speeds.
+
+```powershell
+dotnet build src/TransitPulse.Ingestor/TransitPulse.Ingestor.csproj -c Release
+$archive = Read-Host 'Path to archive root'
+$broker = 'transitpulse-stage8-baseline'
+docker run --rm --detach --name $broker --publish 127.0.0.1:29092:29092 --memory 1536m `
+  redpandadata/redpanda:v26.2.4 redpanda start --smp 1 --memory 1G --overprovisioned `
+  --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:29092 `
+  --advertise-kafka-addr internal://127.0.0.1:9092,external://127.0.0.1:29092
+docker exec $broker rpk cluster health
+```
+
+Once `rpk cluster health` reports `Healthy: true`, run both speeds.
+
+```powershell
+$dll = 'src/TransitPulse.Ingestor/bin/Release/net10.0/TransitPulse.Ingestor.dll'
+$runId = [guid]::NewGuid().ToString('N').Substring(0, 8)
+try {
+    foreach ($speed in 10, 50) {
+        $topic = "positions.raw.stage8-$runId-x$speed"
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        dotnet $dll '--Ingestor:Mode=replay' "--Archive:RootDirectory=$archive" `
+          '--Replay:From=2026-11-04T06:00:00Z' '--Replay:To=2026-11-04T06:05:00Z' `
+          '--Replay:Feeds:0=hsl' "--Replay:Speed=$speed" '--Kafka:BootstrapServers=127.0.0.1:29092' `
+          "--Kafka:PositionsTopic=$topic" '--OTEL_EXPORTER_OTLP_ENDPOINT='
+        $timer.Stop()
+        if ($LASTEXITCODE -ne 0) { throw "Replay at x$speed failed." }
+
+        $offsets = docker exec $broker rpk topic describe $topic -p --format json
+        if ($LASTEXITCODE -ne 0) { throw "Could not read Kafka offsets for $topic." }
+        $partitions = ($offsets | Out-String | ConvertFrom-Json).partitions
+        $positions = ($partitions | ForEach-Object {
+            $_.high_watermark - $_.log_start_offset
+        } | Measure-Object -Sum).Sum
+        "Speed $speed, $positions positions, $($timer.Elapsed.TotalSeconds) process seconds"
+    }
+}
+finally {
+    docker stop $broker
+}
+```
+
+## Stage 8 connected pipeline replay
+
+The connected runs use the same five-minute HSL input and the same Release
+code as the Ingestor baseline. Ingestor, Processor, Worker and API ran as
+Windows host processes. Redpanda, TimescaleDB and Redis ran in local Docker
+with the demo's resource limits. The matching HSL snapshot
+`2026-11-03T1433Z.zip` supplied 10,435,320 stop times. The import and
+Processor schedule load finished before the timed runs.
+
+Each speed used its own Kafka topics, consumer groups and copy of the
+imported database. Redis was empty at the start of each run. Compression
+and retention jobs on the historical position and event tables were paused
+in the benchmark databases so cleanup could not race the run. The Worker
+used its usual 250 ms hot thinning, 10 s warm thinning, 100 ms flush interval
+and five-second offset commits. Telegram and model inference were disabled.
+A single SignalR client subscribed to a Helsinki viewport. The run did not
+replay browser traffic or measure live source-to-map latency.
+
+| Measure | ×10 | ×50 |
+|---|---:|---:|
+| Replay source, raw records/s | 15,682 | 28,064 |
+| Kafka input in the central replay interval, positions/s | 13,068 | 24,494 |
+| Processor output in the same interval, positions/s | 13,422 | 13,753 |
+| Peak sampled Processor lag, positions | 116,608 | 224,158 |
+| Peak sampled Worker position lag | 318,593 | 329,692 |
+| Elapsed to all four groups caught up | 104.9 s | 105.7 s |
+| Time from Ingestor exit to all four groups caught up | 72.8 s | 86.1 s |
+| SignalR frames with added or updated vehicles | 287 | 310 |
+
+Both runs consumed 365,163 input positions and produced 365,160 enriched
+positions. The dead-letter topic remained empty. The Worker persisted
+36,364 warm positions, 5,922 stop events and 22 anomaly events in each run.
+All four consumer groups reached zero lag, and `/health` returned Healthy.
+
+The central interval runs from the first to the last sample with between 5%
+and 95% of the final Kafka input. Lag is the log-end offset minus the
+committed offset and includes work awaiting the next commit. The ×10
+central Kafka input exceeded the C2 position-rate target, but Worker lag
+grew during replay. Speeding up ingestion at ×50 raised peak lag with
+little change to total time to drain. The connected run has yet to meet C2.
+
+| Component | ×10 peak CPU / memory | ×50 peak CPU / memory |
+|---|---:|---:|
+| Ingestor | 203% / 269 MiB | 194% / 266 MiB |
+| Processor | 147% / 244 MiB | 144% / 330 MiB |
+| Worker | 81% / 330 MiB | 76% / 325 MiB |
+| API | 72% / 127 MiB | 73% / 126 MiB |
+| Redpanda | 92% / 428 MiB | 78% / 531 MiB |
+| TimescaleDB | 74% / 594 MiB | 65% / 590 MiB |
+| Redis | 61% / 25 MiB | 60% / 31 MiB |
+
+CPU is a percentage of one core. Application memory is peak working set and
+container memory is Docker's sampled usage. Peaks occur at different times.
+
+![Kafka rates, committed-offset lag and local resource usage at ×10 and ×50](images/stage8-connected-replay.png)
+
+### Sampling and reproduction
+
+1. Use the archive range and Release Ingestor settings from the previous
+   [baseline](#stage-8-ingestor-replay-baseline). Use the database, Redis,
+   Kafka and Worker settings from the [demo stack](demo-compose.md) for
+   an isolated local run. Import the matching HSL snapshot and set the
+   Processor's `Schedule:ServiceDate` to `2026-11-04`.
+2. Before starting Ingestor, wait for the Processor's schedule load log,
+   four stable Kafka groups and the API's `/health`. Subscribe to the
+   `/hubs/vehicles` hub with a Helsinki viewport. The measured viewport
+   was west 24.7, south 60.05, east 25.18 and north 60.45.
+3. During and after replay, sample `rpk group describe --format json` for
+   the Processor and the Worker's position, stop and anomaly groups.
+   Record log-end offsets and committed offsets. Continue until the
+   Ingestor exits and all four groups reach zero lag. Sample application
+   working sets and CPU time and use `docker stats --no-stream` for the
+   three infrastructure containers.
+4. Verify the final Kafka offsets, the dead-letter topic, row counts in
+   TimescaleDB, and at least one SignalR frame with vehicle data.
+
+### Worker position sink profile
+
+The profile repeats the connected ×10 run with the stop and anomaly sinks
+active. Configure OTLP for the Worker and collect
+`transitpulse.worker.positions_operation_duration` and
+`transitpulse.worker.positions_flush_batch_size` from its meter.
+The benchmark sends cumulative histograms to a local OTLP receiver and
+reads the final export after all four consumer groups have caught up.
+
+The duration metric covers successful calls. Redis and Timescale record
+the wall time of their respective store calls. The Kafka measurement
+includes collecting the latest offset per partition and committing it.
+Batch size counts positions passed to each store. The timings exclude
+polling, parsing, thinning and retry delays.
+
+| Successful operation | Calls | Total wall time | Mean duration | p95 bucket upper bound | Mean / max positions per flush |
+|---|---:|---:|---:|---:|---:|
+| Redis flush | 158 | 28.97 s | 183 ms | 1,000 ms | 2,306 / 8,763 |
+| Timescale flush | 89 | 68.36 s | 768 ms | 2,000 ms | 409 / 1,201 |
+| Kafka offset commit | 19 | 0.22 s | 12 ms | 50 ms | — |
+
+Timescale accounted for 70% of the combined time in those three operations.
+The benchmark took 112.4 seconds to drain all four Kafka groups. It
+persisted the same 36,364 warm positions, 5,922 stop events and 22 anomaly
+events as the earlier connected run. The exported Timescale batch sizes
+sum to the persisted position count, and the dead-letter topic was empty.
+
+The profiled `VehiclePositionStore.InsertManyAsync` awaits one INSERT per
+position inside a transaction.
+
+### Batched Timescale position writes
+
+The experiment repeated the same ×10 profile with `NpgsqlBatch` groups of
+up to 512 ordered INSERT commands. One transaction covered the entire
+flush. Each INSERT used the existing primary key and conflict clause.
+For the control, the instrumented Worker used the original position store.
+Both runs used fresh Kafka groups and topics, an empty Redis and separate
+copies of the same imported schedule. [Npgsql batching](https://www.npgsql.org/doc/basic-usage.html#batching)
+
+| Measure | Per-row control | Batched writes |
+|---|---:|---:|
+| Total time in Timescale position flushes | 64.64 s | 21.99 s |
+| Total time in Redis position flushes | 26.92 s | 44.56 s |
+| Peak sampled Worker position lag | 325,386 | 308,148 |
+| Position group caught up | 101.9 s | 86.6 s |
+| Stop-event group caught up | 87.9 s | 123.9 s |
+| All four groups caught up | 101.9 s | 123.9 s |
+
+Elapsed times start with the Ingestor. Each run persisted 36,364 warm
+positions and 5,922 stop events, and the dead-letter topic remained empty.
+The Processor published 22 anomaly events in the control and 21 in the
+experiment, with 14 IDs shared. All emitted anomalies were stored. The
+difference was already present in the Processor's Kafka output.
+
+Batching reduced time in the position store by 66%. The stop-event group
+was last to catch up in the batched run, and the total drain took 22 s
+longer than in the control. These are individual local runs. The batch
+variant remains an experiment. The [stop-event profile](#stop-event-write-profile)
+below repeats the comparison.
+
+### Stop-event write profile
+
+The connected ×10 replay profiles the same `StopEventStore` against two
+position write strategies. The Worker exports
+`transitpulse.stop_events.write_duration` with an `operation` dimension
+for connection open, transaction begin, advisory lock, DELETE, INSERT,
+commit and the complete upsert. The durations include client-to-database
+round trips. The upsert total includes its individual operations and ends
+at commit. It excludes later Kafka commits and connection disposal.
+
+Each run uses its own copy of the imported GTFS database, fresh Kafka
+topics and groups, and an empty Redis. Samples of active PostgreSQL
+backends supplement the client timings. The advisory-lock query is also
+used by other sinks. These samples cover waits present at sampling time.
+
+| Measure | Per-row positions | Batched positions |
+|---|---:|---:|
+| Open connection | 0.046 s | 0.055 s |
+| Begin transaction | 0.020 s | 0.022 s |
+| Advisory lock call | 12.85 s | 13.96 s |
+| DELETE | 15.41 s | 16.90 s |
+| INSERT | 13.04 s | 14.65 s |
+| PostgreSQL commit | 41.70 s | 42.67 s |
+| Complete stop upserts | 83.44 s | 88.67 s |
+| Mean time per stop upsert | 14.09 ms | 14.97 ms |
+| Timescale position flushes | 67.92 s | 15.56 s |
+| Position group caught up | 107.87 s | 64.48 s |
+| Stop-event group caught up | 94.83 s | 97.45 s |
+| All four groups caught up | 107.87 s | 97.45 s |
+
+Use the final cumulative OTLP sums for operation totals and measure group
+times from Ingestor launch. The sinks run concurrently. Both runs processed
+365,163 input positions and persisted 36,364 warm positions, 5,922 stop
+events and 22 anomalies. Each stop operation had 5,922 measurements.
+The API passed health checks and streamed map updates in both runs. Both
+dead-letter topics stayed empty.
+
+Commit accounted for 50% and 48% of stop upsert time. In the batched run,
+the first two-second export showing all 36,364 Timescale positions also
+showed 2,913 completed stop upserts averaging 19.39 ms. The remaining
+3,009 averaged 10.70 ms. Other services also finished work during the
+replay, so this split cannot isolate database contention. Across 30 and
+28 snapshots of active PostgreSQL clients, no advisory lock wait appeared.
+Short waits could fall between samples.
+
+The batched run finished 10.42 s earlier here and 22 s later in the
+previous comparison. Position writes sped up both times, but the effect
+on the full pipeline remains uncertain. Repeat alternating runs before
+adopting the change. A separate experiment can spread commit cost over
+small groups of stop events while preserving per-ID serialization and
+advancing Kafka offsets only after the transaction succeeds.
+
+### Repeated position and stop write experiments
+
+The next six connected ×10 replays used the same five-minute HSL input,
+fresh groups and topics, an empty Redis and a separate schedule copy per
+run. A used single position INSERTs. B used the 512-command position
+batches described above. G kept B's position writes and grouped up to
+16 stop events in one transaction. The table follows execution order.
+
+| Run | Positions caught up | Stops caught up | All groups caught up | Stop transactions | Stop commit time |
+|---|---:|---:|---:|---:|---:|
+| A1 | 105.32 s | 90.37 s | 105.32 s | 5,922 | 41.88 s |
+| B1 | 61.52 s | 94.73 s | 94.73 s | 5,922 | 41.58 s |
+| A2 | 101.33 s | 87.64 s | 101.33 s | 5,922 | 39.30 s |
+| B2 | 60.90 s | 93.79 s | 93.79 s | 5,922 | 41.34 s |
+| G1 | 58.02 s | 71.81 s | 71.81 s | 1,938 | 16.08 s |
+| G2 | 62.19 s | 70.57 s | 70.57 s | 1,808 | 15.02 s |
+
+Elapsed times start at Ingestor launch. Stop commit time sums successful
+PostgreSQL commits. Mean time to zero lag fell from 103.32 s in A to
+94.26 s in B and 71.19 s in G. The combined change saved 31% against A
+and 24% against B in this series. Two runs per configuration and a fixed
+order limit the comparison. The earlier batch regression remains relevant.
+
+In G the Worker polls without waiting after the first message. It stops
+at the batch limit, an empty poll or partition EOF. Each event still has
+its own lock, DELETE and INSERT. Stable ordering by ID preserves the last
+delivery for repeated IDs. The sink makes offsets eligible for commit
+after database success. Integration tests cover rollback, concurrent
+writers, replay after a database failure and an unreadable record.
+
+All six runs processed 365,163 input positions. Checksums of the ordered
+rows excluding `written_at` matched across runs for 36,364 warm positions
+and 5,922 stop events with distinct IDs. The Processor emitted 22 anomalies
+in the first five runs and 21 in the last. Each stored count matched its
+topic end offset. All dead-letter topics stayed empty and the API passed
+health and SignalR checks.
+
+Even with both changes, peak sampled position lag reached 260,372 and
+250,077. The pipeline took another 39.91 s and 38.67 s after Ingestor
+exit to catch up. The connected throughput target remains open.
+
+### Browser delay during paced replay
+
+The [connected pipeline](#stage-8-connected-pipeline-replay) ran the same
+five-minute HSL archive at ×10. One Chrome 158 headless tab replaced the
+synthetic subscriber. The production web build used the default Helsinki
+camera, a 1280 × 800 viewport and a local background style without external
+tiles. The final subscription covered 24.89318–24.98882 E and
+60.15613–60.18586 N. Each run used a fresh browser profile, Redis,
+database copy, topics and consumer groups.
+
+The baseline used individual position INSERTs and one transaction per stop.
+The optimized Worker used position batches and grouped stop transactions from
+the [write comparison](#repeated-position-and-stop-write-experiments).
+Rows are in execution order.
+
+| Worker | Updates | Total p50 | Total p95 | Scheduled release to Redis p95 | Redis to browser p95 | API send to browser p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Baseline 1 | 12,500 | 31.23 s | 68.57 s | 68.17 s | 499 ms | 11 ms |
+| Both changes 1 | 12,864 | 25.50 s | 37.28 s | 36.96 s | 637 ms | 5 ms |
+| Both changes 2 | 15,919 | 20.31 s | 32.89 s | 32.59 s | 519 ms | 8 ms |
+| Baseline 2 | 14,949 | 27.94 s | 67.01 s | 66.70 s | 521 ms | 7 ms |
+
+![Map update p95 by two-second interval of scheduled replay time](images/stage8-map-delay.png)
+
+Use the [browser capture instructions](../web/README.md#measuring-scheduled-replay-to-browser)
+with the Ingestor and browser on the same host. The scheduled release is
+`start + (ingestedAt - first) / speed`, using the first archived receive
+time and UTC start from the replay clock log. This includes delays if the
+Ingestor falls behind schedule. The endpoint is the accepted SignalR update
+before rendering. Redis time marks the start of the Worker write. The
+send-to-browser interval is part of Redis-to-browser time. Each percentile
+is computed independently.
+
+The capture covers the full run through one second after all groups caught
+up. It counts changed observations in accepted updates, omitting snapshots
+and repeats. The map can combine many upstream positions into one update.
+Sample counts therefore vary even with the same 365,163 input positions.
+The city comparison made four requests per run that returned HTTP 404 for
+Boston and Bergen punctuality on the Helsinki-only database. The Helsinki
+map remained connected and the dead-letter topics stayed empty.
+
+Both optimized runs reduced the delay before the Worker started writing to
+Redis. The backlog still grew during replay. The live C3 target uses
+source observation time and needs a separate live measurement.
+
+### Position history and repeated Redis writes
+
+These six [browser replays](#browser-delay-during-paced-replay) kept the
+position batches and grouped stop transactions from the previous experiment.
+The control ran first and fourth. Runs two and three skipped only the
+Timescale position write in an isolated diagnostic build. Runs five and six
+kept history and sent the last accepted position per (feed, vehicle) within
+each Redis flush. All runs used the same thinning and flush intervals.
+
+| Run | Positions sent to Redis | Redis time | Position SQL time | Position group caught up | Browser updates | Browser p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Control 1 | 364,279 | 35.55 s | 18.61 s | 71.16 s | 15,867 | 37.07 s |
+| No history 1 | 364,279 | 40.84 s | — | 58.89 s | 16,263 | 24.25 s |
+| No history 2 | 364,279 | 39.15 s | — | 58.65 s | 19,774 | 21.76 s |
+| Control 2 | 364,279 | 34.43 s | 17.09 s | 69.13 s | 15,622 | 31.05 s |
+| Latest per vehicle 1 | 70,359 | 12.28 s | 19.01 s | 46.42 s | 10,676 | 20.59 s |
+| Latest per vehicle 2 | 80,544 | 12.53 s | 18.42 s | 46.44 s | 12,198 | 19.44 s |
+
+![Position write time and browser p95 for the three configurations](images/stage8-position-history.png)
+
+The Worker writes Redis first, then waits for Timescale before consuming
+more messages. A slower history write delays the next map update. Skipping
+history reduced delay in both comparisons but left over 21 s of browser
+p95 and discarded all 36,364 history rows. The bypass exists only in the
+benchmark setup.
+
+The first four runs sent three Redis commands per accepted position,
+updating the GEO index, attribute hash and expiry. Counting distinct
+feed and vehicle pairs within each flush showed that 77–82% of positions
+repeated a key. Client timers in the control measured 6.44–7.14 s building
+commands, 5.71–6.30 s in `Execute` and 21.95–22.10 s awaiting completion
+after dispatch. These last timings include network and client scheduling.
+The next deadline is set from the start of the previous flush. A long
+write can therefore trigger a flush after just one more message. In the
+control, 110 of 221 and 107 of 213 Redis flushes held one position.
+
+The latest-per-vehicle buffer keeps the full accepted update, including
+the ETA snapshot, until the Redis write succeeds. It preserves the
+independent history buffer and the existing Kafka commit order.
+The browser received fewer intermediate updates. With two runs per
+configuration and differing sets of visible updates, these percentiles
+describe the observed map experience in this replay only.
+
+Checksums matched for all 36,364 history rows in the four runs that kept
+history, and for all 5,922 stop events across the six runs, excluding
+`written_at`. Final Redis GEO scores and attributes for 1,295 vehicles
+matched control 2 in both latest-per-vehicle runs, excluding
+`redis_written_at`. The dead-letter topics stayed empty. No history 2
+received 21 anomalies and the other runs received 22, matching the
+Processor output in each case.
+
+The position group caught up at about 46 s with the new buffer. The
+stop-event group finished last at 70.55 s and 71.04 s. The [full hour](#peak-hour-at-ten-times-speed)
+shows how the backlog grows under sustained load.
+
+### Map cadence at normal replay speed
+
+The [browser setup](#browser-delay-during-paced-replay) replayed the same
+five minutes of Helsinki traffic at ×1, once per variant. Both Workers
+used batched position inserts and grouped stop transactions. The control
+sent every accepted hot position to Redis. The second run kept only the
+last accepted update per feed and vehicle in each flush.
+
+| Metric | Control | Latest per vehicle |
+|---|---:|---:|
+| Positions sent to Redis | 364,279 | 354,100 |
+| Accepted browser updates | 55,218 | 54,496 |
+| Scheduled release to browser p95 | 999 ms | 883 ms |
+| Rendered marker updates sampled | 39,835 | 39,325 |
+| Scheduled release to render p50 | 194 ms | 184 ms |
+| Scheduled release to render p95 | 1,008 ms | 903 ms |
+| Marker update gap p95 | 1,916 ms | 1,900 ms |
+| Movement intervals sampled | 21,830 | 21,857 |
+| Movement gap p50 | 1,001 ms | 1,001 ms |
+| Movement gap p95 | 3,017 ms | 3,016 ms |
+
+![Render delay and marker movement gaps by replay minute](images/stage8-map-cadence.png)
+
+The [marker probe](../web/README.md#measuring-marker-cadence) queries the
+vehicle circles on MapLibre render events with the camera fixed. An update
+requires a changed observation for a continuously visible vehicle. A
+movement interval runs between two changes of its rendered point, so
+stops and gaps in source data can lengthen it. First sightings and
+repeated frames are excluded. The chart groups samples by the scheduled
+release minute of the later observation. Render time precedes physical
+display. Neither measure establishes live source-to-map latency.
+
+At ×1 only 3.3% of the control's Redis positions repeated a key within
+the same flush. Movement intervals were similar despite the smaller
+number of rendered updates. The second run had lower p95 delay, but a
+single pair cannot establish a consistent speedup.
+
+Checksums matched for 36,364 history rows, 5,922 stop events and the
+final Redis state of 1,259 vehicles with unexpired attributes, excluding
+write timestamps. All consumer groups caught up and both dead-letter
+topics stayed empty. The Processor emitted one anomaly in the control
+and two in the second run. Each reached storage. The comparison panel
+again received four HTTP 404 responses per run for the two unloaded cities.
+
+### Peak hour at ten times speed
+
+Repeat the [browser setup](#browser-delay-during-paced-replay) with the
+[connected pipeline sampling steps](#sampling-and-reproduction). Extend
+the HSL window to 2026-11-04 06:00–07:00 UTC, set replay speed to 10 and
+load the 2026-11-03T1433Z GTFS snapshot. This single run used the
+[experimental Worker](https://github.com/starmucks/transit-pulse/tree/cbc11436cbbd7f19d6895b0832ed5cac5c83553e)
+with [Redis flush logging](https://github.com/starmucks/transit-pulse/commit/e3957f1db77f7202c511bcce4f123efc449c2207), batched
+position inserts, grouped stop transactions and the latest accepted
+position per vehicle per Redis flush. Position history stayed enabled.
+
+Build only the Worker from the diagnostic revision in a separate checkout.
+Run its Release binary in place of the standard Worker. Keep the Ingestor,
+Processor, API and web build at `1789b7f`. The full HSL archive and GTFS
+snapshot are external inputs. The committed tram fixture has lower volume.
+
+```powershell
+git fetch origin experiment/stage-8-latest-positions
+git worktree add --detach ../peak-worker e3957f1db77f7202c511bcce4f123efc449c2207
+dotnet build ../peak-worker/src/TransitPulse.Worker -c Release
+```
+
+| Measure | Observed | C2 target |
+|---|---:|---:|
+| Input records over 360.005 s | 5,579,194 · 15,498/s | ≥ 15,000/s |
+| Published positions over 360.005 s | 4,293,983 · 11,928/s | ≥ 12,000/s |
+| Published positions over 362.30 s including startup and exit | 11,852/s | |
+| Published positions in the central 5–95% interval | 11,956/s | |
+
+The final raw topic offset matched the Ingestor count. After filtering,
+this hour contains 26,017 fewer positions than the 4,320,000 needed to
+average 12,000/s over exactly six minutes. A denser input is needed to
+test that rate at ×10. The Worker also fell behind at the observed rate.
+
+![Kafka lag for the Processor and Worker during and after replay](images/stage8-peak-hour.png)
+
+| Consumer | Peak sampled lag | Lag at Ingestor exit | Final offset reached (s from launch) |
+|---|---:|---:|---:|
+| Processor | 128,905 | 46,529 | 365.73 |
+| Worker positions | 956,202 | 937,765 | 406.71 |
+| Worker stop events | 49,931 | 49,931 | 714.50 |
+| Worker anomalies | 9 | 0 | 362.30 |
+
+All four groups reached zero lag 352.20 s after Ingestor exit. The
+dead-letter topic was empty and API health passed. Storage contained
+420,342 history rows and 200 anomalies. Two stop IDs appeared twice
+among 71,606 Kafka messages. The set of 71,604 distinct IDs matched
+the database exactly.
+
+Scheduled release to browser p95 reached 85.62 s across 33,785 accepted
+updates. This measures replay delay only. The comparison panel received
+four HTTP 404 responses for the two unloaded cities. C2 remains open,
+including the separate weekday peak check with all three live feeds.

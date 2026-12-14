@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MapVehicleDelta } from '../map/types'
-import { noteLatencyDelta, type SegmentLatencyBuffers } from './noteLatencyDelta'
+import { noteLatencyDelta, type LatencySample, type SegmentLatencyBuffers } from './noteLatencyDelta'
 import { SourceToMapLatencyBuffer, type LatencyStats } from './sourceToMapLatency'
 
 const empty: LatencyStats = { count: 0, p50Ms: null, p95Ms: null, maxMs: null }
@@ -21,6 +21,10 @@ const emptySegments: SegmentLatencyStats = {
   ingestToRedis: empty,
   redisToSend: empty,
   sendToBrowser: empty,
+}
+
+function publishSample(detail: LatencySample) {
+  window.dispatchEvent(new CustomEvent('transitpulse:latency', { detail }))
 }
 
 /** True when the page was opened with `?bench=1` (stage 3.8 measurement UI). */
@@ -79,7 +83,7 @@ export function useLatencyBench(enabled: boolean): {
     if (!enabled) {
       return
     }
-    noteLatencyDelta(buffersRef.current, lastObservedRef.current, delta, Date.now())
+    noteLatencyDelta(buffersRef.current, lastObservedRef.current, delta, Date.now(), publishSample)
   }
 
   return { stats, noteSample }

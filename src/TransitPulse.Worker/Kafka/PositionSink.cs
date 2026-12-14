@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Confluent.Kafka;
 using Microsoft.Extensions.Options;
@@ -147,6 +148,7 @@ internal sealed partial class PositionSink(
         // Hot Redis first so the map is not blocked on Timescale per-row inserts (C3; amends ADR-0015 write order).
         if (hotBuffer.Count > 0)
         {
+            var startedAt = Stopwatch.GetTimestamp();
             try
             {
                 await geoStore.UpsertManyAsync(hotBuffer, stopping);
@@ -158,12 +160,14 @@ internal sealed partial class PositionSink(
                 return false;
             }
 
+            metrics.Flushed("redis_flush", hotBuffer.Count, startedAt);
             hotBuffer.Clear();
         }
 
         var warmCount = warmBuffer.Count;
         if (warmCount > 0)
         {
+            var startedAt = Stopwatch.GetTimestamp();
             try
             {
                 await positionStore.InsertManyAsync(warmBuffer, stopping);
@@ -175,6 +179,7 @@ internal sealed partial class PositionSink(
                 return false;
             }
 
+            metrics.Flushed("timescale_flush", warmCount, startedAt);
             metrics.Written(warmCount);
             warmBuffer.Clear();
         }
@@ -214,6 +219,7 @@ internal sealed partial class PositionSink(
             return;
         }
 
+        var startedAt = Stopwatch.GetTimestamp();
         var offsets = pending
             .GroupBy(offset => offset.TopicPartition)
             .Select(group => group.MaxBy(offset => offset.Offset.Value)!)
@@ -222,6 +228,7 @@ internal sealed partial class PositionSink(
         {
             consumer.Commit(offsets);
             pending.Clear();
+            metrics.Committed(startedAt);
         }
         catch (KafkaException ex) when (!ex.Error.IsFatal)
         {

@@ -35,6 +35,82 @@ Stage 3.8: open the app with `?bench=1` to sample source→map latency
 (`observedAt` → browser) on accepted SignalR updates. Method and numbers live in
 `docs/benchmarks.md`.
 
+### Measuring scheduled replay to browser
+
+For a paced archive run, open the live map with `?bench=1` before starting
+Ingestor. The live panel excludes observations older than 120 seconds.
+Capture the underlying accepted updates in the browser console instead.
+This listener keeps timestamps only. Snapshots and repeated observations
+do not produce samples.
+
+```js
+const samples = []
+const collect = ({ detail }) => samples.push(detail)
+window.addEventListener('transitpulse:latency', collect)
+```
+
+Wait for the Worker to catch up and the last deltas to arrive. Use the
+same host clock for the browser and the services. Paste the Ingestor log
+line containing `Replay clock: start=... first=... speed=...` when prompted.
+`first` is the archived receive time of the first record across all feeds.
+The speed must be positive. Speed zero has no replay schedule.
+
+```js
+window.removeEventListener('transitpulse:latency', collect)
+const [, start, first, speed] = prompt('Replay clock line').match(
+  /start=(\S+) first=(\S+) speed=(\S+)/,
+)
+const delays = samples
+  .filter(s => s.ingestedMs !== null)
+  .map(s => s.receivedMs - Date.parse(start) - (s.ingestedMs - Date.parse(first)) / Number(speed))
+  .sort((a, b) => a - b)
+function percentile(sorted, p) {
+  if (!sorted.length) return null
+  const i = (sorted.length - 1) * p
+  const lo = sorted[Math.floor(i)]
+  return lo + (sorted[Math.ceil(i)] - lo) * (i % 1)
+}
+console.table({ n: delays.length, missing: samples.length - delays.length,
+  p50Ms: percentile(delays, 0.5), p95Ms: percentile(delays, 0.95) })
+```
+
+The start is the scheduled release of a record. The endpoint is the
+browser's acceptance of a SignalR delta, before React and MapLibre paint.
+`redisMs` marks the start of the Worker Redis write and `sentMs` marks
+the API send. Optional timestamps are null when unavailable.
+
+### Measuring marker cadence
+
+Open `?bench=1&cadence=1` with a fixed camera and one feed. Before
+starting replay, collect the changes in the browser console.
+
+```js
+const changes = []
+const recordFrame = ({ detail }) => changes.push(...detail)
+window.addEventListener('transitpulse:cadence', recordFrame)
+```
+
+After the final frames arrive, stop collection and use the `percentile`
+function above to inspect the samples.
+
+```js
+window.removeEventListener('transitpulse:cadence', recordFrame)
+const updates = changes.map(s => s.updateGapMs).sort((a, b) => a - b)
+const moves = changes.flatMap(s => s.moveGapMs === null ? [] : [s.moveGapMs]).sort((a, b) => a - b)
+console.table({ updates: updates.length, updateP95Ms: percentile(updates, 0.95),
+  moves: moves.length, moveP95Ms: percentile(moves, 0.95) })
+```
+
+On MapLibre render events, the probe queries the vehicle circle layer.
+The first sighting seeds each vehicle. Repeated frames, tile copies and
+the first sighting after leaving the view contribute no intervals.
+`updateGapMs` measures time between distinct observations of a marker.
+`moveGapMs` measures time between changes of its rendered point, including
+stops. The first movement has no prior movement to compare with.
+`renderedMs` and `ingestedMs` can replace the browser receipt and archive
+timestamps in the replay calculation above. The render event precedes
+physical display. The extra layer query runs only with both flags enabled.
+
 ## Helsinki ETA replay
 
 Open **ETA replay** from the map or add `?replay=eta` to the URL. Select route 71

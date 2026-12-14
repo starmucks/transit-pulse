@@ -1,3 +1,7 @@
+using System.Diagnostics.Metrics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Npgsql;
 using TransitPulse.Domain;
 using TransitPulse.Infrastructure.Database;
 using TransitPulse.Infrastructure.StopEvents;
@@ -19,6 +23,28 @@ public sealed class StopEventStoreTests(PostgresFixture postgres) : IClassFixtur
         1,
         StopEventKind.Arrival,
         at);
+
+    [Fact]
+    public async Task Write_timings_count_only_completed_operations_when_an_insert_fails()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        using var services = new ServiceCollection().AddMetrics().BuildServiceProvider();
+        var factory = services.GetRequiredService<IMeterFactory>();
+        using var timings = new MetricCollector<double>(factory, StopEventStore.MeterName, "transitpulse.stop_events.write_duration");
+        var store = new StopEventStore(database, factory);
+        var arrival = Arrival(new DateTimeOffset(2026, 11, 5, 12, 0, 5, TimeSpan.Zero));
+
+        await store.UpsertAsync(arrival, Ct);
+        var error = await Assert.ThrowsAsync<PostgresException>(() => store.UpsertAsync(arrival with { DirectionId = 2 }, Ct));
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Equal(
+            ["open_connection", "begin_transaction", "advisory_lock", "delete", "insert", "commit", "upsert",
+             "open_connection", "begin_transaction", "advisory_lock", "delete"],
+            timings.GetMeasurementSnapshot().Select(m => m.Tags["operation"]));
+        Assert.Equal((1, arrival.At), await CountAndAtAsync(database, arrival.Id));
+    }
 
     [Fact]
     public async Task Upsert_keeps_one_row_when_the_same_event_is_written_twice()

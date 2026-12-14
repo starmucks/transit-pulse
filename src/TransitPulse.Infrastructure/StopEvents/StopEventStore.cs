@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Npgsql;
 using TransitPulse.Domain;
 
@@ -15,14 +17,38 @@ namespace TransitPulse.Infrastructure.StopEvents;
 /// </remarks>
 public sealed class StopEventStore(NpgsqlDataSource dataSource)
 {
+    /// <summary>Meter containing the stop-event write timings.</summary>
+    public const string MeterName = "TransitPulse.Infrastructure.StopEvents";
+
+    private readonly Histogram<double>? _operationDuration;
+
+    /// <summary>Creates a stop-event store with write telemetry.</summary>
+    /// <param name="dataSource">Source of PostgreSQL connections.</param>
+    /// <param name="meterFactory">Factory that owns the store's metric instruments.</param>
+    public StopEventStore(NpgsqlDataSource dataSource, IMeterFactory meterFactory)
+        : this(dataSource)
+    {
+        _operationDuration = meterFactory.Create(MeterName).CreateHistogram(
+            "transitpulse.stop_events.write_duration",
+            "s",
+            "Time spent in each successful stop-event write operation.",
+            null,
+            new InstrumentAdvice<double> { HistogramBucketBoundaries = [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5] });
+    }
+
     /// <summary>Inserts or replaces one stop event so only one row remains for its deterministic id.</summary>
     /// <param name="stopEvent">Event from <c>events.stop</c>.</param>
     /// <param name="cancellationToken">Cancels the database call.</param>
     public async Task UpsertAsync(VehicleStopEvent stopEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stopEvent);
+        var upsertStartedAt = Stopwatch.GetTimestamp();
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        RecordDuration("open_connection", upsertStartedAt);
+
+        var startedAt = Stopwatch.GetTimestamp();
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        RecordDuration("begin_transaction", startedAt);
 
         // Serialize writers for this id: without it two concurrent delete+insert pairs can both miss and insert.
         await using (var takeLock = new NpgsqlCommand(
@@ -31,7 +57,9 @@ public sealed class StopEventStore(NpgsqlDataSource dataSource)
             transaction))
         {
             takeLock.Parameters.Add(new NpgsqlParameter { Value = stopEvent.Id });
+            startedAt = Stopwatch.GetTimestamp();
             await takeLock.ExecuteNonQueryAsync(cancellationToken);
+            RecordDuration("advisory_lock", startedAt);
         }
 
         // Bound the delete by time so Timescale can prune chunks; event ids already embed the service day.
@@ -47,7 +75,9 @@ public sealed class StopEventStore(NpgsqlDataSource dataSource)
         {
             delete.Parameters.Add(new NpgsqlParameter { Value = stopEvent.Id });
             delete.Parameters.Add(new NpgsqlParameter { Value = stopEvent.At });
+            startedAt = Stopwatch.GetTimestamp();
             await delete.ExecuteNonQueryAsync(cancellationToken);
+            RecordDuration("delete", startedAt);
         }
 
         await using (var insert = new NpgsqlCommand(
@@ -71,11 +101,19 @@ public sealed class StopEventStore(NpgsqlDataSource dataSource)
             insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.StopSequence });
             insert.Parameters.Add(new NpgsqlParameter { Value = KindName(stopEvent.Kind) });
             insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.At });
+            startedAt = Stopwatch.GetTimestamp();
             await insert.ExecuteNonQueryAsync(cancellationToken);
+            RecordDuration("insert", startedAt);
         }
 
+        startedAt = Stopwatch.GetTimestamp();
         await transaction.CommitAsync(cancellationToken);
+        RecordDuration("commit", startedAt);
+        RecordDuration("upsert", upsertStartedAt);
     }
+
+    private void RecordDuration(string operation, long startedAt) =>
+        _operationDuration?.Record(Stopwatch.GetElapsedTime(startedAt).TotalSeconds, new KeyValuePair<string, object?>("operation", operation));
 
     private static string KindName(StopEventKind kind) => kind switch
     {

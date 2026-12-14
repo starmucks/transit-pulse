@@ -13,6 +13,7 @@ import { fetchRouteShapes, fetchStops } from '../api/catalogue'
 import { fetchIncidents } from '../api/realtime'
 import type { IncidentDto, StopDto } from '../api/types'
 import { isLatencyBenchEnabled, useLatencyBench } from '../perf/useLatencyBench'
+import { createCadenceProbe } from '../perf/markerCadence'
 import { CityPunctualityPanel } from '../panels/CityPunctualityPanel'
 import { IncidentPanel } from '../panels/IncidentPanel'
 import { RoutePanel } from '../panels/RoutePanel'
@@ -167,7 +168,12 @@ export function LiveMap({
     return byId
   }, [stopsQuery.data])
 
-  const vehicleGeoJson = useMemo(() => vehiclesToGeoJson(vehicles), [vehicles])
+  const cadence = benchEnabled && new URLSearchParams(window.location.search).get('cadence') === '1'
+  const onRender = useMemo(
+    () => cadence ? createCadenceProbe(CIRCLE_LAYER_ID) : undefined,
+    [cadence],
+  )
+  const vehicleGeoJson = useMemo(() => vehiclesToGeoJson(vehicles, cadence), [vehicles, cadence])
   const stopGeoJson = useMemo(() => stopsToGeoJson(stopsQuery.data ?? []), [stopsQuery.data])
   const incidentGeoJson = useMemo(() => ({
     type: 'FeatureCollection' as const,
@@ -253,6 +259,7 @@ export function LiveMap({
         attributionControl={false}
         interactiveLayerIds={[CIRCLE_LAYER_ID, STOP_LAYER_ID, INCIDENT_LAYER_ID]}
         onLoad={onLoad}
+        onRender={onRender}
         onMoveEnd={onMoveEnd}
         onClick={onClick}
         cursor="pointer"
@@ -515,7 +522,7 @@ function boundsFromMap(map: {
   }
 }
 
-function vehiclesToGeoJson(vehicles: ReadonlyMap<string, MapVehicle>): VehicleFeatureCollection {
+function vehiclesToGeoJson(vehicles: ReadonlyMap<string, MapVehicle>, cadence: boolean): VehicleFeatureCollection {
   const features: VehicleFeatureCollection['features'] = []
   for (const vehicle of vehicles.values()) {
     features.push({
@@ -523,6 +530,10 @@ function vehiclesToGeoJson(vehicles: ReadonlyMap<string, MapVehicle>): VehicleFe
       id: vehicle.vehicleId,
       properties: {
         vehicleId: vehicle.vehicleId,
+        ...(cadence && {
+          observedAt: vehicle.observedAt,
+          ingestedMs: vehicle.ingestedAt ? Date.parse(vehicle.ingestedAt) : null,
+        }),
         routeId: vehicle.routeId,
         delaySec: vehicle.delaySec,
         bearing: vehicle.bearing,
