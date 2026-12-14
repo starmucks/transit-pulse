@@ -10,7 +10,12 @@ namespace TransitPulse.Benchmarks;
 
 internal static class Program
 {
-    private static void Main(string[] args) => BenchmarkSwitcher.FromTypes([typeof(MapBenchmarks)]).Run(args);
+    private static int Main(string[] args)
+    {
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(MapBenchmarks)]).Run(args);
+        return summaries.Any(summary => summary.HasCriticalValidationErrors ||
+            summary.Reports.Any(report => !report.Success || report.ResultStatistics is null)) ? 1 : 0;
+    }
 }
 
 /// <summary>Isolates two operations performed once per map subscription per tick.</summary>

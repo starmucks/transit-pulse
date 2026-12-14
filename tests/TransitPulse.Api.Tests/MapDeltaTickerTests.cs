@@ -87,10 +87,11 @@ public sealed class MapDeltaTickerTests
     }
 
     [Fact]
-    public async Task Tick_skips_SendAsync_when_Subscribe_lands_during_viewport_read()
+    public async Task Subscribe_during_a_shared_read_only_invalidates_the_changed_connection()
     {
         var registry = new MapSubscriptionRegistry();
         registry.Set(new MapSubscription("c1", "hsl", _boxA, RouteId: null));
+        registry.Set(new MapSubscription("c2", "hsl", _boxA, RouteId: null));
 
         var hub = new RecordingHubContext();
         var viewport = new FixedViewport([Vehicle("v1", 24.95, 60.15)])
@@ -101,7 +102,8 @@ public sealed class MapDeltaTickerTests
 
         await ticker.TickAsync(TestContext.Current.CancellationToken);
 
-        Assert.Empty(hub.Sent);
+        Assert.Equal("c2", Assert.Single(hub.Sent).ConnectionId);
+        Assert.Contains("v1", registry.GetLastSent("c2").Keys);
         Assert.Equal(2L, registry.GetGeneration("c1"));
         Assert.Empty(registry.GetLastSent("c1"));
     }
