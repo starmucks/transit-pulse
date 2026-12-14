@@ -39,6 +39,50 @@ Stage 3.8: open the app with `?bench=1` to sample source→map latency
 (`observedAt` → browser) on accepted SignalR updates. Method and numbers live in
 `docs/benchmarks.md`.
 
+### Measuring live source to browser
+
+Open `?bench=1` before starting live ingestion. The panel retains the
+latest 2,000 valid samples per segment. To measure a whole bounded window,
+run this snippet once before traffic starts. It keeps only timestamps
+from new observations in accepted updates. It excludes initial snapshots
+and ends at SignalR receipt, before rendering.
+
+```js
+const live = []
+const record = ({ detail }) => live.push(detail)
+window.addEventListener('transitpulse:latency', record)
+```
+
+At the end of the window, run this in the same console. The filter
+matches the live panel. Check the host clock against a time reference
+before and after the run. Use the same host for browser and services.
+
+```js
+window.removeEventListener('transitpulse:latency', record)
+function summarize(start, end = 'receivedMs') {
+  const values = live.filter(s => Number.isFinite(s[start]) && Number.isFinite(s[end]))
+    .map(s => s[end] - s[start])
+    .filter(ms => ms >= 0 && ms <= 120000)
+    .sort((a, b) => a - b)
+  function percentile(p) {
+    if (!values.length) return null
+    const i = (values.length - 1) * p
+    const lo = values[Math.floor(i)]
+    return Math.round(lo + (values[Math.ceil(i)] - lo) * (i % 1))
+  }
+  return { count: values.length, excluded: live.length - values.length,
+    p50Ms: percentile(0.5), p95Ms: percentile(0.95), p99Ms: percentile(0.99) }
+}
+console.table({
+  sourceToBrowser: summarize('observedMs'),
+  sourceToIngestor: summarize('observedMs', 'ingestedMs'),
+  ingestorToBrowser: summarize('ingestedMs'),
+  ingestorToRedis: summarize('ingestedMs', 'redisMs'),
+  redisToSend: summarize('redisMs', 'sentMs'),
+  sendToBrowser: summarize('sentMs'),
+})
+```
+
 ### Measuring scheduled replay to browser
 
 For a paced archive run, open the live map with `?bench=1` before starting

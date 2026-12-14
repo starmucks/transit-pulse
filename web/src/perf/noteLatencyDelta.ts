@@ -1,8 +1,9 @@
 import type { MapVehicle, MapVehicleDelta } from '../map/types'
 import type { SourceToMapLatencyBuffer } from './sourceToMapLatency'
 
-/** Epoch milliseconds for offline replay analysis, before the live latency cutoff. */
+/** Epoch milliseconds for live and replay analysis, before the live latency cutoff. */
 export type LatencySample = {
+  observedMs: number
   ingestedMs: number | null
   redisMs: number | null
   sentMs: number | null
@@ -84,6 +85,7 @@ function recordIfNew(
 
   const sentMs = sentAtIso ? Date.parse(sentAtIso) : Number.NaN
   onSample?.({
+    observedMs,
     ingestedMs: Number.isFinite(ingestedMs) ? ingestedMs : null,
     redisMs: Number.isFinite(redisMs) ? redisMs : null,
     sentMs: Number.isFinite(sentMs) ? sentMs : null,

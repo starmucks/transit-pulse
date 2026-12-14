@@ -1602,3 +1602,47 @@ request. A separate restart against warm Redis returned identical stop data
 without running the catalogue factory again. Stop 1020453 returned zero or
 one event during these measurements. Each configuration ran once, so the
 results do not establish performance for larger responses or live traffic.
+
+### Live Helsinki source to browser
+
+On 2026-12-14, Chrome accepted 18,114 changed observations between
+18:59:32 and 19:02:36 UTC on the host clock. A single central Helsinki
+viewport ended with 104 vehicles. The raw source-to-browser p95 of
+1,607 ms was below the 2,000 ms C3 threshold in this off-peak window.
+
+| Segment | p50 (ms) | p95 (ms) | p99 (ms) |
+| --- | ---: | ---: | ---: |
+| HSL observation to browser | 806 | 1607 | 2063 |
+| Observation to Ingestor | 626 | 969 | 1258 |
+| Ingestor to browser | 151 | 908 | 1269 |
+| Ingestor to Redis write start | 91 | 833 | 1199 |
+| Redis write start to API send | 59 | 113 | 150 |
+| API send to browser | 1 | 4 | 7 |
+
+The host clock was about 450 ms ahead of three NTP references checked
+after the run. This may inflate the first two rows. No clock correction
+was applied. The remaining intervals use the same host clock. Percentiles
+are independent. No samples had missing stamps or fell outside 0–120 s.
+The panel showed 1.35 s p95 for its final 2,000 samples.
+
+The [×1 replay control](#map-cadence-at-normal-replay-speed) measured
+999 ms p95 from scheduled release to browser. Its clock starts when an
+archived record is due. The closest live interval starts at actual
+ingestion (908 ms p95). Both end at browser acceptance before rendering.
+The workload and Worker builds differ, so this comparison cannot isolate
+a performance change.
+
+Use the Release services from `2a0bbca`, the web probe from `39e9ad6`,
+the 2026-12-05 HSL snapshot
+and the 2026-12-14 service day. Start with empty Kafka topics and fresh
+groups, then open the [live probe](../web/README.md#measuring-live-source-to-browser)
+in headless Chrome 158 at 1280 × 800 before starting the full-mode Ingestor.
+The settled viewport spanned 24.89318–24.98882° E and 60.15613–60.18586° N.
+Only the four HSL position MQTT connections were enabled. The local Vite
+preview used a blank background style and the API ran without an ETA
+bundle or OTLP export. Repeat for about three minutes with a current
+schedule and service day. Traffic varies by window.
+
+API health passed and the dead-letter topic was empty. Four punctuality
+requests for Boston and Bergen returned 404 on the Helsinki-only database.
+This run does not cover three-city consumer lag during a weekday peak.

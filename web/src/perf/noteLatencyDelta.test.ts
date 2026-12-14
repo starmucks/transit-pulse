@@ -64,7 +64,7 @@ describe('noteLatencyDelta', () => {
 
     expect(b.total.size).toBe(0)
     expect(receive).toHaveBeenCalledExactlyOnceWith({
-      ingestedMs: Date.parse(ingestedAt), redisMs: null, sentMs: null, receivedMs: now,
+      observedMs: Date.parse(t1), ingestedMs: Date.parse(ingestedAt), redisMs: null, sentMs: null, receivedMs: now,
     })
   })
 
