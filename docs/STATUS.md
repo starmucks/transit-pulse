@@ -2,7 +2,7 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Updated:** 2026-12-13 · **Stage 8.2** · Telemetry and health dashboard
+**Updated:** 2026-12-14 · **Stage 8.2** · Telemetry and health dashboard
 
 ## Сделано
 - **8.2.** [Kafka trace and write failure recovery](stages/stage-8.md#position-trace-and-recovery) verified in Tempo and Grafana.

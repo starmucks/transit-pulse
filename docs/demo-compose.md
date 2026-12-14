@@ -103,12 +103,13 @@ carries a W3C `traceparent` Kafka header. The payload and key stay unchanged.
 
 ### Inspect a write failure
 
-The [local rule](../deploy/demo/alerts.yml) checks the combined Redis
-and TimescaleDB position failure counters every ten seconds. It compares
-the latest samples with those 30 seconds earlier, using a 15 second
-freshness window. An absent baseline counts as zero. A restarted Worker
-can reset counters and a telemetry gap can hide or retrigger a failure.
-This rule detects new write failures, not Worker availability.
+The [local rule](../deploy/demo/alerts.yml) checks every ten seconds.
+Each Worker reports 1 for 30 seconds after its most recent Redis or
+TimescaleDB position write failure, using a monotonic clock. Grafana
+uses the latest sample per series within 15 seconds. Missing samples
+count as zero. A restart or a long telemetry gap can hide a failure.
+Resuming exports after the window expires leaves the rule clear even
+when cumulative error counters remain positive.
 
 In an isolated, disposable replay database only, add the following
 constraint before starting ingestion. Wait for the red annotation on
