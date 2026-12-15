@@ -2,9 +2,10 @@
 
 > Обновляется в конце каждой сессии. Не длиннее одного экрана.
 
-**Updated:** 2026-12-14 · **Stage 8** · Telemetry and load testing
+**Updated:** 2026-12-15 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
+- **8.1.** [Three-city peak](benchmarks.md#three-city-live-peak) sustained 810 positions/s. All groups drained within 3.53 s. Raw Helsinki p95 was 2,376 ms with the host clock about 760 ms fast.
 - **8.1.** [Live Helsinki](benchmarks.md#live-helsinki-source-to-browser) reached 1,607 ms raw p95 across 18,114 updates off peak. The host clock was about 450 ms fast after capture.
 - **8.3.** [Stop event GET p95](benchmarks.md#stop-event-request-profile) fell from 90-117 ms to 26 ms after reusing immutable catalogue rows. [Map measurements](benchmarks.md#mixed-map-viewports)
 - **8.4.** [Helm replay](../deploy/helm/README.md) verified through the web proxy on local kind and in [GitHub Actions](https://github.com/starmucks/transit-pulse/actions/runs/49375059616/job/151957988736).
@@ -30,14 +31,14 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Check three-city consumer lag during a live weekday peak. Verify clock offsets before and after the run.
+1. Repeat the Helsinki latency check with synchronized clocks. Test higher published rates and address Worker backlog at ×10.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
 - Сбои сети хостера 22.11 и 25.11 зафиксированы в `COVERAGE.md` и исключены из окон обучения и оценки.
 - Фаза A: добить оплаченный период и свернуть always-on сбор (без замены VPS) — ADR-0016.
 - `StopEventSink` пока не пишет `delay_sec` → CAGG on-time/avg часто нули/`null` / UI `—`.
-- C3 p95 &lt; 2 s **достигнута** локально (1.22 s, 2026-11-27); держать consumer groups на tip при cold start Aspire.
+- C3 reached 1.22 s locally on 2026-11-27. The [December peak](benchmarks.md#peak-browser-latency) exceeded 2 s on raw timestamps.
 - CI: `Replay.Tests` SIGSEGV (exit 139) sticky на VM — pin `ubuntu-24.04`, matrix + `replay-gate`.
 - Aspire AppHost: Kafka advertise/bootstrap — `127.0.0.1:19092` (Windows `localhost`→`::1`); demo compose ещё с `localhost`.
 - Aspire Redpanda container SIGSEGV (exit 139) при cold start — live ingest рвётся; детектор 5.3 проверен через warm seed.
