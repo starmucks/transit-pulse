@@ -40,7 +40,7 @@ enriched Kafka topics.
 - [x] Isolate the effect of position history writes and test one Redis update per vehicle per flush.
 - [x] Compare rendered marker cadence and replay delay at ×1 with and without the Redis buffer change.
 - [x] Measure sustained Worker lag for the full Helsinki peak hour at ×10.
-- [ ] Check three-city consumer lag during a live weekday peak.
+- [x] Check three-city consumer lag during a live weekday peak.
 - [x] Record the source-to-map latency in a live window and compare it with
   replay pipeline latency, using separate time origins for the two clocks.
 
@@ -82,6 +82,12 @@ The [full hour at ×10](../benchmarks.md#peak-hour-at-ten-times-speed)
 reached 15,498 input records/s and 11,928 published positions/s. Worker
 lag grew during replay and stop events took another 352.20 s to drain
 after Ingestor exit. Keep the Worker changes experimental. C2 remains open.
+
+The [live three-city peak](../benchmarks.md#three-city-live-peak) held
+810 positions/s for an hour without sustained lag growth. The first
+zero-lag poll came 3.53 s after stopping ingestion. [Late observations](../benchmarks.md#why-hsl-published-fewer-positions)
+explain most of the increase in HSL timestamp rejections. The projected
+1,240 positions/s remains unverified.
 
 For C2, report the measured raw and published rates against the ×10 targets
 of 15,000 records/s and 12,000 positions/s. Verify that backlog stays bounded
@@ -176,8 +182,10 @@ identified repeated copies of the stop catalogue. Reusing an immutable
 snapshot reduced event GET p95 to about 26 ms in both fixed-window runs.
 The [live HSL window](../benchmarks.md#live-helsinki-source-to-browser)
 recorded 1,607 ms source-to-browser p95 and 908 ms ingestion-to-browser
-p95. A post-run check found the host clock about 450 ms fast. Three-city
-peak lag remains open.
+p95. A post-run check found the host clock about 450 ms fast.
+During the [three-city peak](../benchmarks.md#peak-browser-latency),
+raw Helsinki p95 reached 2,376 ms. Repeat with synchronized clocks to
+assess the 2 s threshold.
 
 ## 8.4 Deployment
 
@@ -192,7 +200,7 @@ peak lag remains open.
 
 ## Stage acceptance
 
-- [ ] Publish throughput, lag and latency results with inputs and reproduction steps.
+- [x] Publish throughput, lag and latency results with inputs and [reproduction steps](../benchmarks.md#repeating-the-three-city-run).
 - [x] Show the health dashboard and the distributed trace locally.
 - [x] Verify the Helm CI run.
 - [ ] Verify the production-shaped Compose deployment.

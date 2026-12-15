@@ -1415,8 +1415,8 @@ the database exactly.
 
 Scheduled release to browser p95 reached 85.62 s across 33,785 accepted
 updates. This measures replay delay only. The comparison panel received
-four HTTP 404 responses for the two unloaded cities. C2 remains open,
-including the separate weekday peak check with all three live feeds.
+four HTTP 404 responses for the two unloaded cities. C2 remains open for replay. See the
+[separate weekday peak check](#three-city-live-peak) for live traffic.
 
 ## Map and API load
 
@@ -1646,3 +1646,154 @@ schedule and service day. Traffic varies by window.
 API health passed and the dead-letter topic was empty. Four punctuality
 requests for Boston and Bergen returned 404 on the Helsinki-only database.
 This run does not cover three-city consumer lag during a weekday peak.
+
+## Three-city live peak
+
+On Tuesday 15 December 2026, the local Release stack at `cb3a56a` ran for
+3,600.51 s starting at 14:00 UTC. Helsinki, Bergen and Boston shared one
+pipeline. The browser followed central Helsinki only.
+
+| Source | Input records | Published positions | Positions/s |
+|---|---:|---:|---:|
+| Helsinki HSL | 5,513,178 | 2,694,691 | 748.42 |
+| Bergen Entur SKY | 120 | 87,882 | 24.41 |
+| Boston MBTA | 240 | 135,551 | 37.65 |
+| Total | | 2,918,124 | 810.48 |
+
+Each HTTP record contains a batch. HSL supplied 1,531 MQTT messages/s,
+close to the October estimate of 1,540. The combined published rate was
+65% of the projected 1,240 positions/s. This run establishes behaviour at
+810 positions/s. C2 remains open at higher throughput and in the
+[peak-hour ×10 replay](#peak-hour-at-ten-times-speed).
+
+### Why HSL published fewer positions
+
+The [deduplicator](../src/TransitPulse.Ingestor/Normalization/PositionDeduplicator.cs)
+rejects any timestamp at or before the latest accepted time for a vehicle.
+The `duplicate` counter therefore includes late observations. **First-seen
+late timestamps accounted for 93.5% of the increase in rejections** between
+two Tuesday captures at 14:00 UTC.
+
+| HSL records | 27 Oct 2026 | 15 Dec 2026 |
+|---|---:|---:|
+| Received | 5,542,643 | 5,513,178 |
+| ODO or unusable coordinates | 53,488 | 55,808 |
+| Same vehicle and time, matching topic and payload | 1,196,167 | 1,287,296 |
+| Same vehicle and time, different topic or payload | 26 | 8,111 |
+| First occurrence older than the running maximum | 31,448 | 1,467,272 |
+| Accepted | 4,261,514 | 2,694,691 |
+| Rejected by timestamp (repeats plus first-seen late) | 1,227,641 | 2,762,679 |
+
+Of December's 8,111 changed repeats, 8,071 had different coordinates.
+All were metro messages. Trams still accounted for 1,253,068 matching
+repeats. The larger change was in buses, where first-seen late timestamps
+rose from 13,248 to 1,222,758. Across all modes, 676,117 rejections equalled
+the latest accepted timestamp and 2,086,562 were older.
+
+For the December buses, the earlier observation trailed the latest
+accepted observation by 16.003 s at the median and 45 s at p95. These are
+differences between source timestamps. In 1,216,097 cases (99.5%) the
+late observation had a strictly later receive time and the same direction
+as the latest accepted one. Both used the same bus subscription. The
+inversion was already visible at ingestion, before Kafka. These captures
+cannot identify its upstream cause or establish how often it recurs.
+
+To reproduce the classification, scan each hour independently in Parquet
+row order, including the final 1,003 December records in the next UTC file.
+Use the 14:00 UTC file for October. Do not sort by observation time.
+Skip ODO, missing coordinates and values outside the latitude or longitude range. Use the MQTT topic's numeric owner
+and vehicle, as in the [current normalizer](../src/TransitPulse.Ingestor/Feeds/Hsl/HslPositionNormalizer.cs).
+For each vehicle and UTC `tst` in milliseconds, compare the BLAKE2b-128 digest
+of UTF-8 topic, a zero byte and payload with the first occurrence. Count
+a first occurrence older than the vehicle's running maximum separately.
+The original [October repeat analysis](#hsl-repeats) used payload identity
+on raw messages. Both columns here use the same filters and topic identity.
+The October collector and December local capture had different network paths.
+
+### Live backlog and resource use
+
+All four groups stayed stable across 838 live polls. The longest gap
+between polls was 4.33 s. Lag includes processed records awaiting an
+offset commit. The first poll with all four groups at zero came 3.53 s
+after requesting ingestion shutdown. The next poll confirmed zero.
+
+| Group | Final committed offset sum | Live lag p95 | Live maximum | Last live poll |
+|---|---:|---:|---:|---:|
+| Processor | 2,918,124 | 6,385 | 8,437 | 4,702 |
+| Worker positions | 2,917,985 | 4,905 | 7,439 | 1,742 |
+| Worker stop events | 103,464 | 240 | 307 | 99 |
+| Worker anomalies | 6 | 0 | 1 | 0 |
+
+Mean Processor lag declined from 3,666 records in the first ten minutes
+to 3,125 in the last ten. Worker position lag averaged 2,656 and 2,128
+respectively. Neither series showed sustained growth. The raw topic count
+matched Ingestor. The enriched topic had 139 fewer records. The run did
+not break down Processor rejection reasons. The dead-letter topic was empty.
+All 103,416 distinct stop event IDs matched PostgreSQL exactly. The other
+48 messages repeated IDs.
+
+![One-minute lag, CPU and memory across the live hour](images/stage8-live-peak.png)
+
+[Minute aggregates (CSV)](images/stage8-live-peak.csv) use minutes 1–60
+from launch. Lag is in records. CPU percentages use one logical core as
+100%. Each application sample uses the change in process CPU seconds
+divided by elapsed seconds and the current working set. Docker reports
+container CPU and memory separately. The table uses 240 samples during
+ingestion, excluding one during drain. Peaks are individual sampled maxima.
+
+| Component | Mean CPU (%) | Mean MiB | Peak MiB |
+|---|---:|---:|---:|
+| Ingestor | 43.3 | 343 | 505 |
+| Processor | 31.3 | 250 | 309 |
+| Worker | 28.7 | 51 | 68 |
+| API | 9.4 | 50 | 93 |
+| PostgreSQL | 25.0 | 2,097 | 2,106 |
+| Redpanda | 49.7 | 893 | 977 |
+| Redis | 11.4 | 36 | 43 |
+
+The four processes averaged 1.13 cores and 694 MiB combined. Containers
+averaged 0.86 cores and 3,026 MiB. These local samples exclude Chrome,
+Vite, the monitoring tools and host overhead. They do not size the public host.
+
+### Peak browser latency
+
+Of 366,653 changed HSL observations received during ingestion, 13 were older
+than the panel's 120 s cutoff. Among the remaining 366,640, source-to-browser
+p50/p95/p99 were 1,223/2,376/3,915 ms. Ingestor-to-browser p95 was 1,073 ms
+across all 366,653 updates. Measurement ends at SignalR receipt before paint.
+
+The host was 751 ms ahead of the median NTP reference before the run and
+768 ms ahead afterwards. Subtracting a linearly interpolated offset per
+accepted observation would give p95 around 1,616 ms if the source clock
+were accurate. The unadjusted p95 exceeded 2 s. Repeat with synchronized
+clocks before claiming C3 for this window.
+
+### Repeating the three-city run
+
+1. Build the Release services and web client at `cb3a56a`. This run used
+   Windows, an i7-6700HQ and Docker Desktop. Start the storage services
+   described in the [connected replay setup](#sampling-and-reproduction)
+   with fresh storage, topics and groups. Use one Redpanda core and 1 GiB
+   of broker memory. Leave Telegram, OTLP and the ETA bundle disabled.
+2. Run `tools/fetch-gtfs-snapshots.ps1` and let Worker import all three
+   feeds. The measured snapshots were fetched on 15 December at 13:14 UTC.
+   Set Processor `Schedule:Feeds` to HSL, Entur SKY and MBTA with their
+   [AppHost time zones](../src/TransitPulse.AppHost/AppHost.cs). Set
+   `Schedule:ServiceDate` to the measurement day. Wait for all three schedule
+   loads, API health and four stable consumer groups.
+3. Subscribe the [Helsinki browser probe](#live-helsinki-source-to-browser)
+   before starting ingestion. Check the host against Cloudflare, Google and
+   Windows NTP before and after the hour. Run Ingestor in `full` mode with
+   only the four HSL position connections, `entur-sky-vm` every 30 s and
+   `mbta-vp` every 15 s. Use a separate archive root.
+4. Sample the four groups with `rpk group describe --format json` every
+   4.3 s. Sum log-end offsets minus committed offsets across partitions,
+   treating unset offsets as zero on these fresh topics. Capture process
+   counters and `docker stats --no-stream` about every 15 s. Group samples
+   by elapsed minute. Average resource values and retain mean and maximum
+   lag for each group. Use linear interpolation for percentiles.
+5. After one hour stop Ingestor gracefully, verify its per-feed totals,
+   then wait for two consecutive zero-lag samples. Compare distinct
+   `events.stop` IDs with `public.stop_events.id`. For browser statistics
+   include only updates received during the ingestion window. Future live
+   windows will have different inputs.
