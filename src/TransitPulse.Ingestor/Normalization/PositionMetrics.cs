@@ -13,8 +13,11 @@ internal sealed class PositionMetrics
     /// <summary>A position observed implausibly long after its record was received.</summary>
     public const string FromTheFuture = "future";
 
-    /// <summary>A position not newer than the vehicle's last one (a repeat or a late, out-of-order report).</summary>
-    public const string Duplicate = "duplicate";
+    /// <summary>The observation time matches the vehicle's last accepted time. Other fields may differ.</summary>
+    public const string SameTimestamp = "same_timestamp";
+
+    /// <summary>The observation predates the vehicle's last accepted time.</summary>
+    public const string OutOfOrder = "out_of_order";
 
     /// <summary>A vehicle record measured too long before its message was received (a vehicle that stopped reporting).</summary>
     public const string Stale = "stale";
@@ -72,7 +75,7 @@ internal sealed class PositionMetrics
     /// <summary>Counts one dropped position.</summary>
     /// <param name="feedId">Raw feed id of its record.</param>
     /// <param name="reason">
-    /// <see cref="FromTheFuture"/> or <see cref="Duplicate"/> from the router; <see cref="Stale"/>,
+    /// <see cref="FromTheFuture"/>, <see cref="SameTimestamp"/> or <see cref="OutOfOrder"/> from the router; <see cref="Stale"/>,
     /// <see cref="BadLocation"/> or <see cref="Incomplete"/> from a normalizer.
     /// </param>
     public void Dropped(string feedId, string reason) =>

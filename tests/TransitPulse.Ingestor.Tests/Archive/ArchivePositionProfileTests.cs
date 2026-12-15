@@ -32,6 +32,8 @@ public sealed class ArchivePositionProfileTests : IDisposable
         const string Topic = "/hfp/v2/journey/ongoing/vp/tram/0040/00108/1002";
         await file.AddAsync(new RawRecord("hsl", _hour.AddSeconds(1), Encoding.UTF8.GetBytes(Payload), Topic), Ct);
         await file.AddAsync(new RawRecord("hsl", _hour.AddSeconds(2), Encoding.UTF8.GetBytes(Payload), Topic), Ct);
+        var older = Payload.Replace("00.952Z", "00.951Z", StringComparison.Ordinal);
+        await file.AddAsync(new RawRecord("hsl", _hour.AddSeconds(3), Encoding.UTF8.GetBytes(older), Topic), Ct);
         await file.CompleteAsync(Ct);
         var output = new StringWriter();
 
@@ -42,8 +44,10 @@ public sealed class ArchivePositionProfileTests : IDisposable
         var hsl = report.SkipWhile(line => !line.StartsWith("hsl positions", StringComparison.Ordinal)).Skip(2).Take(24)
             .Select(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             .ToDictionary(cells => cells[0]);
-        Assert.Equal(["08", "1", "0.00", "0.00", "50.0"], hsl["08"][..5]);
+        Assert.Equal(["08", "1", "0.00", "0.00", "66.7"], hsl["08"][..5]);
         Assert.Equal(["09", "1", "0.00", "0.00", "-"], hsl["09"][..5]);
+        Assert.Contains("hsl totals: accepted 1, same_timestamp 1, out_of_order 1", report);
+        Assert.Contains("mbta-vp totals: accepted 0, same_timestamp 0, out_of_order 0", report);
         // Feeds without records in the range still get their table of zeros.
         Assert.Contains(report, line => line.StartsWith("mbta-vp positions", StringComparison.Ordinal));
     }

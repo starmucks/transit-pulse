@@ -111,7 +111,7 @@ internal sealed partial class PositionRouter
                 LogClockRecovered(position.VehicleId, position.FeedId, skewed);
             }
 
-            if (_deduplicator.TryAccept(position))
+            if (_deduplicator.TryAccept(position, out var reason))
             {
                 // Stamp ingest receive once here so every adapter stays free of C3 plumbing; replay uses archive ReceivedAt.
                 // Rebuild rather than `with`: IngestedAt is a validated get-only property like ObservedAt.
@@ -119,7 +119,7 @@ internal sealed partial class PositionRouter
             }
             else
             {
-                _metrics.Dropped(record.FeedId, PositionMetrics.Duplicate);
+                _metrics.Dropped(record.FeedId, reason);
             }
         }
 

@@ -8,6 +8,12 @@
   of dropping (the archive is the source, so nothing could rebuild a drop): the only exception to ADR-0005.
 - **Kafka protocol only** (ADR-0002): `Confluent.Kafka` client features, no Redpanda-specific APIs or admin endpoints.
   Topics are declared in code (`KafkaTopicInitializer`), not left to broker auto-creation.
+- **Timestamp rejections.** For each feed and vehicle, the router keeps the latest accepted observation time.
+  On `transitpulse.positions.dropped`, `reason=same_timestamp` means the time matches that value, even if coordinates
+  differ. `reason=out_of_order` means the time is older. For times `10, 5, 5, 10, 11` reaching this check, both fives
+  count as older, the second ten counts as equal and two positions pass. Neither rejection moves the stored time.
+  Sum both reasons to compare with the former `duplicate` series. The `--profile-positions` report keeps their
+  combined hourly share in `dup%` and prints separate totals per feed.
 - **Message key is `{FeedId}/{VehicleId}`** (`PositionMessage.Key`): vehicle ids are unique only within a feed.
 - **HSL `VehicleId` comes from the MQTT topic** (`operator_id/vehicle_number`), never from the payload's `oper`: that is
   the operator running the trip, and under subcontracting two vehicles share `oper`/`veh`.
