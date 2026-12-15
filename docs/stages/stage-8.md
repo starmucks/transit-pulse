@@ -87,7 +87,9 @@ The [live three-city peak](../benchmarks.md#three-city-live-peak) held
 810 positions/s for an hour without sustained lag growth. The first
 zero-lag poll came 3.53 s after stopping ingestion. [Late observations](../benchmarks.md#why-hsl-published-fewer-positions)
 explain most of the increase in HSL timestamp rejections. The projected
-1,240 positions/s remains unverified.
+1,240 positions/s remains unverified. The Ingestor now counts equal and
+older timestamps separately. [Archive verification](../benchmarks.md#checking-timestamp-rejections-against-the-live-run)
+reproduced the original accepted and rejected counts for all three feeds.
 
 For C2, report the measured raw and published rates against the ×10 targets
 of 15,000 records/s and 12,000 positions/s. Verify that backlog stays bounded

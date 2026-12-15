@@ -5,6 +5,7 @@
 **Updated:** 2026-12-15 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
+- **8.1.** Ingestor now separates equal and older timestamps. [Archive verification](benchmarks.md#checking-timestamp-rejections-against-the-live-run) matched all three live feed totals.
 - **8.1.** [Three-city peak](benchmarks.md#three-city-live-peak) sustained 810 positions/s. All groups drained within 3.53 s. Raw Helsinki p95 was 2,376 ms with the host clock about 760 ms fast.
 - **8.1.** [Live Helsinki](benchmarks.md#live-helsinki-source-to-browser) reached 1,607 ms raw p95 across 18,114 updates off peak. The host clock was about 450 ms fast after capture.
 - **8.3.** [Stop event GET p95](benchmarks.md#stop-event-request-profile) fell from 90-117 ms to 26 ms after reusing immutable catalogue rows. [Map measurements](benchmarks.md#mixed-map-viewports)

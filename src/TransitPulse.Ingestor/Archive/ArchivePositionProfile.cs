@@ -8,7 +8,7 @@ namespace TransitPulse.Ingestor.Archive;
 /// Daily position profile, run as <c>TransitPulse.Ingestor --profile-positions &lt;archive&gt; &lt;from&gt; &lt;to&gt;</c>
 /// (UTC dates, <c>to</c> exclusive): reads the raw feeds of every normalizer and passes them through the same
 /// <see cref="PositionRouter"/> as the live pipeline, without Kafka. Prints per raw feed and local hour of the day the
-/// positions per second it would publish and the share it drops as duplicates, for weekdays and weekends apart.
+/// positions per second it would publish and the share rejected by timestamp, for weekdays and weekends apart.
 /// </summary>
 /// <remarks>
 /// Positions count in the hour their record was received. Every hour of the range counts, an hour without records as
@@ -43,7 +43,8 @@ internal static partial class ArchivePositionProfile
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        long duplicates = 0;
+        long sameTimestamp = 0;
+        long outOfOrder = 0;
         var meterFactory = provider.GetRequiredService<IMeterFactory>();
         using var listener = new MeterListener
         {
@@ -59,28 +60,32 @@ internal static partial class ArchivePositionProfile
         {
             foreach (var tag in tags)
             {
-                if (tag is { Key: ReasonTag, Value: PositionMetrics.Duplicate })
+                if (tag is { Key: ReasonTag, Value: PositionMetrics.SameTimestamp })
                 {
-                    duplicates += value;
+                    sameTimestamp += value;
+                }
+                else if (tag is { Key: ReasonTag, Value: PositionMetrics.OutOfOrder })
+                {
+                    outOfOrder += value;
                 }
             }
         });
         listener.Start();
 
-        var feeds = rawFeeds.ToDictionary(feed => feed, _ => new Dictionary<DateTimeOffset, (long Positions, long Duplicates)>(), StringComparer.Ordinal);
+        var feeds = rawFeeds.ToDictionary(feed => feed, _ => new Dictionary<DateTimeOffset, (long Positions, long SameTimestamp, long OutOfOrder)>(), StringComparer.Ordinal);
         var day = DateOnly.MinValue;
         long records = 0;
         try
         {
             await foreach (var record in ArchiveReader.ReadAsync(archiveDirectory, rawFeeds, start, end, cancellationToken))
             {
-                // The router reports a record's duplicates synchronously, so the counter's change belongs to this record.
-                var before = duplicates;
+                // Route emits both measurements synchronously for this raw record.
+                sameTimestamp = outOfOrder = 0;
                 var positions = router.Route(record).Count;
                 var hour = new DateTimeOffset(record.ReceivedAt.UtcTicks - (record.ReceivedAt.UtcTicks % TimeSpan.TicksPerHour), TimeSpan.Zero);
                 var hours = feeds[record.FeedId];
                 var total = hours.GetValueOrDefault(hour);
-                hours[hour] = (total.Positions + positions, total.Duplicates + duplicates - before);
+                hours[hour] = (total.Positions + positions, total.SameTimestamp + sameTimestamp, total.OutOfOrder + outOfOrder);
 
                 records++;
                 if (DateOnly.FromDateTime(hour.UtcDateTime) is var recordDay && recordDay != day)
@@ -105,8 +110,8 @@ internal static partial class ArchivePositionProfile
             {
                 var local = TimeZoneInfo.ConvertTime(hour, zone);
                 var weekend = local.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? 1 : 0;
-                var (positions, dropped) = hours.GetValueOrDefault(hour);
-                (slots[weekend, local.Hour] ??= new ArchiveProfile.SlotStats()).AddDuplicateSample(positions / 3600.0, dropped);
+                var (positions, equal, older) = hours.GetValueOrDefault(hour);
+                (slots[weekend, local.Hour] ??= new ArchiveProfile.SlotStats()).AddDuplicateSample(positions / 3600.0, equal + older);
             }
 
             await output.WriteLineAsync($"{feed} positions ({zone.Id} local time, UTC {from:yyyy-MM-dd} to {to:yyyy-MM-dd})");
@@ -115,12 +120,16 @@ internal static partial class ArchivePositionProfile
             {
                 await output.WriteLineAsync($"{slot,4:00} {Format(slots[0, slot])}   {Format(slots[1, slot])}");
             }
+
+            await output.WriteLineAsync($"{feed} totals: accepted {hours.Values.Sum(h => h.Positions)}, " +
+                $"{PositionMetrics.SameTimestamp} {hours.Values.Sum(h => h.SameTimestamp)}, " +
+                $"{PositionMetrics.OutOfOrder} {hours.Values.Sum(h => h.OutOfOrder)}");
         }
 
         return 0;
     }
 
-    // Duplicates as a share of all positions that reached the deduplicator: published plus dropped as repeats.
+    // Keep the historical dup% column comparable across profiles by combining both timestamp rejections.
     private static string Format(ArchiveProfile.SlotStats? slot)
     {
         if (slot is null)

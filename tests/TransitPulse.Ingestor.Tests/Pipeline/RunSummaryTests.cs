@@ -29,14 +29,14 @@ public sealed class RunSummaryTests
         feeds.Received(new RawRecord("weather", DateTimeOffset.UnixEpoch, [1], null));
         positions.Accepted("hsl", 5);
         positions.Dropped("hsl", PositionMetrics.Stale);
-        positions.Dropped("hsl", PositionMetrics.Duplicate);
-        positions.Dropped("hsl", PositionMetrics.Duplicate);
+        positions.Dropped("hsl", PositionMetrics.SameTimestamp);
+        positions.Dropped("hsl", PositionMetrics.OutOfOrder);
         positions.Skipped("hsl", PositionMetrics.Empty);
         await summary.StopAsync(Ct);
 
         Assert.Equal(
             [
-                "Run totals hsl: 3 records, 5 positions; dropped duplicate 2, stale 1; skipped empty 1",
+                "Run totals hsl: 3 records, 5 positions; dropped out_of_order 1, same_timestamp 1, stale 1; skipped empty 1",
                 "Run totals weather: 1 records, 0 positions; dropped none; skipped none",
             ],
             _logger.Collector.GetSnapshot().Select(entry => entry.Message));

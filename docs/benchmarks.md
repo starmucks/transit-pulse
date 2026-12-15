@@ -1670,7 +1670,7 @@ close to the October estimate of 1,540. The combined published rate was
 
 The [deduplicator](../src/TransitPulse.Ingestor/Normalization/PositionDeduplicator.cs)
 rejects any timestamp at or before the latest accepted time for a vehicle.
-The `duplicate` counter therefore includes late observations. **First-seen
+The original `duplicate` counter included late observations. **First-seen
 late timestamps accounted for 93.5% of the increase in rejections** between
 two Tuesday captures at 14:00 UTC.
 
@@ -1709,6 +1709,25 @@ a first occurrence older than the vehicle's running maximum separately.
 The original [October repeat analysis](#hsl-repeats) used payload identity
 on raw messages. Both columns here use the same filters and topic identity.
 The October collector and December local capture had different network paths.
+
+### Checking timestamp rejections against the live run
+
+Run `TransitPulse.Ingestor --profile-positions <archive> 2026-12-15 2026-12-16`
+on the isolated one-hour December capture, including both HSL files.
+For every feed the accepted count matched the live run and the two
+rejection counts summed to its original `duplicate` count.
+
+| Feed | Accepted | `same_timestamp` | `out_of_order` | Original `duplicate` |
+|---|---:|---:|---:|---:|
+| HSL | 2,694,691 | 676,117 | 2,086,562 | 2,762,679 |
+| MBTA | 135,551 | 30,916 | 0 | 30,916 |
+| Entur | 87,882 | 588 | 408 | 996 |
+
+The router compares only with the latest accepted time for each vehicle
+in a feed. An equal time can carry a changed payload. Older reports
+include repeated timestamps, which explains why HSL's `out_of_order`
+count exceeds the 1,467,272 first-seen late observations identified
+by tracking every timestamp offline.
 
 ### Live backlog and resource use
 

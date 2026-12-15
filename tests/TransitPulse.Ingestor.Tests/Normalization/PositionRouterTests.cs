@@ -139,13 +139,17 @@ public sealed class PositionRouterTests
         router.Route(FakeNormalizer.Record("hsl", 1));
         router.Route(FakeNormalizer.Record("hsl", 2));
         router.Route(FakeNormalizer.Record("hsl", 2));
+        router.Route(FakeNormalizer.Record("hsl", 1));
         router.Route(FakeNormalizer.Record("hsl", 9));
         router.Route(new RawRecord("hsl", FakeNormalizer.T0 - PositionRouter.MaxClockSkew - TimeSpan.FromSeconds(10), [3], null));
         router.Route(FakeNormalizer.Record("mbta-vp"));
 
         Assert.Equal(2, accepted.GetMeasurementSnapshot().Sum(m => m.Value));
         Assert.Equal(
-            [("hsl", PositionMetrics.Duplicate), ("hsl", PositionMetrics.FromTheFuture), ("mbta-vp", PositionMetrics.Stale)],
+            [
+                ("hsl", PositionMetrics.FromTheFuture), ("hsl", PositionMetrics.OutOfOrder),
+                ("hsl", PositionMetrics.SameTimestamp), ("mbta-vp", PositionMetrics.Stale),
+            ],
             dropped.GetMeasurementSnapshot().Select(Key).Order());
         Assert.Equal(
             [("hsl", PositionMetrics.Unparsable), ("mbta-vp", PositionMetrics.Empty)],

@@ -1,9 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
 using TransitPulse.Domain;
 
 namespace TransitPulse.Ingestor.Normalization;
 
 /// <summary>
-/// Passes each vehicle's positions on only while their time moves forward. Drops exact repeats (a polled snapshot
+/// Passes each vehicle's positions on only while their time moves forward. Drops equal timestamps (a polled snapshot
 /// showing a vehicle that has not reported since, a full SIRI snapshot after a new requestorId) and late,
 /// out-of-order positions, so every vehicle's track in <c>positions.raw</c> is strictly increasing in time.
 /// </summary>
@@ -25,17 +26,20 @@ internal sealed class PositionDeduplicator
     /// if so, it becomes that vehicle's last position.
     /// </summary>
     /// <param name="position">A normalized position.</param>
+    /// <param name="reason">The drop reason on rejection, otherwise <see langword="null"/>.</param>
     /// <returns><see langword="true"/> to publish it; <see langword="false"/> for a repeat or a late position.</returns>
-    public bool TryAccept(VehiclePosition position)
+    public bool TryAccept(VehiclePosition position, [NotNullWhen(false)] out string? reason)
     {
         // The feed is part of the key: vehicle ids are only unique within a feed.
         var key = (position.FeedId, position.VehicleId);
         if (_lastObservedAt.TryGetValue(key, out var last) && position.ObservedAt <= last)
         {
+            reason = position.ObservedAt == last ? PositionMetrics.SameTimestamp : PositionMetrics.OutOfOrder;
             return false;
         }
 
         _lastObservedAt[key] = position.ObservedAt;
+        reason = null;
         return true;
     }
 }
