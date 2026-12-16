@@ -132,6 +132,22 @@ public sealed class StopEventStoreTests(PostgresFixture postgres) : IClassFixtur
         Assert.Equal(1, await command.ExecuteScalarAsync(Ct));
     }
 
+    [Fact]
+    public async Task Upsert_persists_delay_sec_for_punctuality()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new StopEventStore(database);
+        var arrival = Arrival(new DateTimeOffset(2026, 11, 5, 12, 0, 5, TimeSpan.Zero)) with { DelaySec = 42 };
+
+        await store.UpsertAsync(arrival, Ct);
+
+        await using var command = database.CreateCommand(
+            "SELECT delay_sec FROM public.stop_events WHERE id = $1");
+        command.Parameters.Add(new Npgsql.NpgsqlParameter { Value = arrival.Id });
+        Assert.Equal(42, await command.ExecuteScalarAsync(Ct));
+    }
+
     private static async Task<(int Count, DateTimeOffset At)> CountAndAtAsync(
         Npgsql.NpgsqlDataSource database, string id)
     {

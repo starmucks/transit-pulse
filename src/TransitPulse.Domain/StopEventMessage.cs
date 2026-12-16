@@ -31,6 +31,9 @@ public static class StopEventMessage
 }
 
 /// <summary>Source-generated serializer: no runtime reflection, so it works in the Native AOT build.</summary>
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true)]
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    UseStringEnumConverter = true,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(VehicleStopEvent))]
 internal sealed partial class StopEventJsonContext : JsonSerializerContext;

@@ -16,7 +16,8 @@
   `UNIQUE (id)` without the time column, so `StopEventStore` takes `pg_advisory_xact_lock(hashtextextended(id))`,
   deletes any prior row for that id in a ±2 day window, then inserts. Kafka `events.stop` retention is 24 h, so
   repeats land in uncompressed chunks (compress after 7 days); do not expect delete+insert against compressed history.
-  Nullable `delay_sec` feeds `punctuality_by_route_day`; the sink may leave it null until events carry delay.
+  Nullable `delay_sec` feeds `punctuality_by_route_day`. The Processor fills it on
+  `VehicleStopEvent` (schedule-derived for arrivals when available); `StopEventStore` persists it.
   The Worker exports `transitpulse.stop_events.write_duration` for the
   database operations and the complete upsert, from connection open through commit.
   In the grouped-write path, `batch_upsert` measures a transaction with multiple events and `upsert`

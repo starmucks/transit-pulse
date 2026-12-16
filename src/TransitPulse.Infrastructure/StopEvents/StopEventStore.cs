@@ -105,8 +105,8 @@ public sealed class StopEventStore(NpgsqlDataSource dataSource)
             """
             INSERT INTO public.stop_events (
                 id, feed_id, vehicle_id, trip_id, route_id, direction_id, service_date,
-                stop_id, stop_sequence, kind, at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                stop_id, stop_sequence, kind, at, delay_sec)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             """);
         insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.Id });
         insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.FeedId });
@@ -119,6 +119,11 @@ public sealed class StopEventStore(NpgsqlDataSource dataSource)
         insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.StopSequence });
         insert.Parameters.Add(new NpgsqlParameter { Value = KindName(stopEvent.Kind) });
         insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.At });
+        insert.Parameters.Add(new NpgsqlParameter
+        {
+            Value = (object?)stopEvent.DelaySec ?? DBNull.Value,
+            NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Integer,
+        });
         batch.BatchCommands.Add(insert);
     }
 

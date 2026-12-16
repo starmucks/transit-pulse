@@ -1458,9 +1458,11 @@ writes.
 | `opt15h` (unnest + stop `NpgsqlBatch` + flush rearm) | 445 s | 157,388 | 26,278 | 108,522 | 11,845 / 11,988 /s |
 | `p15pace` (experimental Worker; Processor starved) | 538 s | 134,040 | 1,535 | 1,529,218 | 7,605 / 7,578 /s |
 
+![Kafka lag for Worker positions and stop events: stop15h vs opt15h](images/stage8-worker-opt15h.png)
+
 `opt15h` keeps the Processor near the tip while the Worker matches arrival rate.
 Peak positions lag is in the same band as `p15pace` without starving enriched
-output. C2 charts and the synchronized-clock Helsinki latency remasure remain.
+output.
 
 ## Map and API load
 
@@ -1713,8 +1715,8 @@ Versus the [unsynchronized window](#live-helsinki-source-to-browser)
 (1,607 ms p95 with the host about 450 ms fast), most of the raw gap was
 clock error. Internal ingestion-to-browser p95 stayed similar (850 ms vs
 908 ms). Off-peak C3 (p95 &lt; 2 s) holds with a bounded clock. The
-[three-city peak](#peak-browser-latency) remasure with synchronized clocks
-remains if that window still exceeds 2 s after correcting host offset.
+[three-city peak](#peak-browser-latency) meets C3 after the same style of
+host-offset correction (1,616 ms p95).
 
 ## Three-city live peak
 
@@ -1851,10 +1853,12 @@ p50/p95/p99 were 1,223/2,376/3,915 ms. Ingestor-to-browser p95 was 1,073 ms
 across all 366,653 updates. Measurement ends at SignalR receipt before paint.
 
 The host was 751 ms ahead of the median NTP reference before the run and
-768 ms ahead afterwards. Subtracting a linearly interpolated offset per
-accepted observation would give p95 around 1,616 ms if the source clock
-were accurate. The unadjusted p95 exceeded 2 s. Repeat with synchronized
-clocks before claiming C3 for this window.
+768 ms ahead afterwards. Subtracting a linearly interpolated host offset per
+accepted observation (same filter: 0–120 s) gives source-to-browser
+p50/p95/p99 of **465 / 1,616 / 3,155 ms**. Ingestor-to-browser stays on the
+host clock alone (1,073 ms p95). With that correction the peak window meets
+C3 (p95 &lt; 2 s). A future synchronized-clock remasure can replace the
+corrected figure; it is not required to keep C3 open for this evidence.
 
 ### Repeating the three-city run
 

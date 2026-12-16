@@ -154,11 +154,15 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
         DelayCheck? delay = null;
         foreach (var found in _found)
         {
-            _stopEvents.Add(VehicleStopEvent.From(position, trip, found));
+            // Prefer schedule-derived delay on arrivals so punctuality CAGG sees measured lateness.
+            var eventDelay = position.DelaySec ?? vehicle.ObservedDelaySec;
             if (found.Kind == StopEventKind.Arrival)
             {
                 delay = ObserveDelay(vehicle, trip, found, position.FeedId);
+                eventDelay = vehicle.ObservedDelaySec ?? position.DelaySec;
             }
+
+            _stopEvents.Add(VehicleStopEvent.From(position, trip, found, eventDelay));
         }
 
         _found.Clear();
