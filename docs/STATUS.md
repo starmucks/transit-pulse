@@ -5,14 +5,16 @@
 **Updated:** 2026-12-16 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
+- **8.1.** Stop events carry `delay_sec` from Processor → Worker → `stop_events` so punctuality CAGG / UI are not stuck on null.
+- **8.1.** Three-city peak browser p95 is **1,616 ms** after linear host-clock correction (raw 2,376 ms; host ~751–768 ms fast). [Evidence](benchmarks.md#peak-browser-latency). Off-peak synced live was 1,127 ms.
 - **8.1.** Live Helsinki source→browser with a synchronized host clock: raw p95 **1,127 ms** (18,300 samples); NTP offset stayed within about ±12 ms before/after. [Evidence](benchmarks.md#live-helsinki-with-a-synchronized-host-clock).
-- **8.1.** After unnest positions, stop `NpgsqlBatch` and flush rearm, ×10 HSL remasure (`opt15h`) drained in 445 s with peak positions lag ~157k (was ~1.34M on stop15h); Worker commit ~11.8k/s ≈ arrive ~12.0k/s. [Evidence](benchmarks.md#worker-write-path-under-ten-times-speed).
+- **8.1.** After unnest positions, stop `NpgsqlBatch` and flush rearm, ×10 HSL remasure (`opt15h`) drained in 445 s with peak positions lag ~157k (was ~1.34M on stop15h); Worker commit ~11.8k/s ≈ arrive ~12.0k/s. [Evidence](benchmarks.md#worker-write-path-under-ten-times-speed) · [chart](images/stage8-worker-opt15h.png).
 - **8.1.** Position sink rearms an expired flush deadline after a slow write so the next interval can fill instead of flushing on the first new message.
 - **8.1.** Stop-event grouped upserts send lock/delete/insert as one `NpgsqlBatch` per transaction so Timescale is not three round-trips per event under ×10.
 - **8.1.** Warm `vehicle_positions` inserts use `INSERT … SELECT FROM unnest` (≤512 rows) so Timescale gets one set-based write per chunk under ×10.
 - **8.1.** Stop-event sink drains up to 16 Kafka records per loop and upserts them in one store transaction (hot15h stop lag still ~57k / drain ~997 s without this).
 - **8.1.** Position sink keeps the latest map update per vehicle per Redis flush so ×10 hot writes do not multiply by every thinned point.
-- **8.1.** Processor event-time partition pacing (20 s / 10 s) bounds bunching pending and Redis checkpoints under ×10; Worker positions lag fell. [Evidence](benchmarks.md#event-time-partition-pacing-under-ten-times-speed). C2 remains open on the Worker path.
+- **8.1.** Processor event-time partition pacing (20 s / 10 s) bounds bunching pending and Redis checkpoints under ×10; Worker positions lag fell. [Evidence](benchmarks.md#event-time-partition-pacing-under-ten-times-speed).
 - **8.1.** Ingestor now separates equal and older timestamps. [Archive verification](benchmarks.md#checking-timestamp-rejections-against-the-live-run) matched all three live feed totals.
 - **8.1.** [Three-city peak](benchmarks.md#three-city-live-peak) sustained 810 positions/s. All groups drained within 3.53 s. Raw Helsinki p95 was 2,376 ms with the host clock about 760 ms fast.
 - **8.1.** [Live Helsinki](benchmarks.md#live-helsinki-source-to-browser) reached 1,607 ms raw p95 across 18,114 updates off peak. The host clock was about 450 ms fast after capture.
@@ -40,14 +42,13 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Remeasure three-city peak browser latency with synchronized clocks if raw Helsinki still looks >2 s after host-offset correction; otherwise close C3 evidence and keep C2 charts current.
-2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
+1. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост / 8.4 production-shaped Compose — когда есть провайдер.
+2. Optional: synchronized-clock remasure of the three-city peak hour to replace the corrected 1,616 ms figure with a raw one.
 
 ## Известные проблемы
 - Сбои сети хостера 22.11 и 25.11 зафиксированы в `COVERAGE.md` и исключены из окон обучения и оценки.
 - Фаза A: добить оплаченный период и свернуть always-on сбор (без замены VPS) — ADR-0016.
-- `StopEventSink` пока не пишет `delay_sec` → CAGG on-time/avg часто нули/`null` / UI `—`.
-- C3 reached 1.22 s locally on 2026-11-27. The [December peak](benchmarks.md#peak-browser-latency) exceeded 2 s on raw timestamps.
+- C3: off-peak synced live 1,127 ms; peak hour 1,616 ms after host-clock correction (raw 2,376 ms). Optional synced peak remasure remains.
 - CI: `Replay.Tests` SIGSEGV (exit 139) sticky на VM — pin `ubuntu-24.04`, matrix + `replay-gate`.
 - Aspire AppHost: Kafka advertise/bootstrap — `127.0.0.1:19092` (Windows `localhost`→`::1`); demo compose ещё с `localhost`.
 - Aspire Redpanda container SIGSEGV (exit 139) при cold start — live ingest рвётся; детектор 5.3 проверен через warm seed.

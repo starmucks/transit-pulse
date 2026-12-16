@@ -56,4 +56,14 @@ public sealed class StopEventMessageTests
     {
         Assert.Equal(_arrival, StopEventMessage.Parse(StopEventMessage.Value(_arrival)));
     }
+
+    [Fact]
+    public void Value_round_trips_delay_sec_when_present()
+    {
+        var late = _arrival with { DelaySec = 45 };
+        var json = Encoding.UTF8.GetString(StopEventMessage.Value(late));
+
+        Assert.Contains("\"delaySec\":45", json);
+        Assert.Equal(late, StopEventMessage.Parse(StopEventMessage.Value(late)));
+    }
 }

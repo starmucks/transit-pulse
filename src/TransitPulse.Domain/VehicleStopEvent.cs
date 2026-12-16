@@ -16,6 +16,7 @@ namespace TransitPulse.Domain;
 /// <param name="StopSequence">GTFS <c>stop_sequence</c>: tells apart two calls of one trip at the same stop.</param>
 /// <param name="Kind">What the vehicle did.</param>
 /// <param name="At">When, as <see cref="StopEvent.At"/> defines it; UTC.</param>
+/// <param name="DelaySec">Schedule deviation in seconds when known (positive = late); feeds punctuality CAGG.</param>
 public sealed record VehicleStopEvent(
     string FeedId,
     string VehicleId,
@@ -26,7 +27,8 @@ public sealed record VehicleStopEvent(
     string StopId,
     int StopSequence,
     StopEventKind Kind,
-    DateTimeOffset At)
+    DateTimeOffset At,
+    int? DelaySec = null)
 {
     /// <summary>
     /// Identifies the event however often it is found: <c>{FeedId}/{VehicleId}/{TripId}/{ServiceDate}/{StopSequence}/{kind}</c>,
@@ -49,7 +51,9 @@ public sealed record VehicleStopEvent(
     /// <param name="position">The position that completed the event: gives the feed and the vehicle.</param>
     /// <param name="trip">The scheduled trip the position was matched to.</param>
     /// <param name="stopEvent">What <see cref="StopDetector"/> found.</param>
-    public static VehicleStopEvent From(VehiclePosition position, ScheduledTrip trip, StopEvent stopEvent) => new(
+    /// <param name="delaySec">Best known delay for this occurrence, or null when unknown.</param>
+    public static VehicleStopEvent From(
+        VehiclePosition position, ScheduledTrip trip, StopEvent stopEvent, int? delaySec = null) => new(
         position.FeedId,
         position.VehicleId,
         trip.TripId,
@@ -59,7 +63,8 @@ public sealed record VehicleStopEvent(
         stopEvent.Stop.StopId,
         stopEvent.Stop.Sequence,
         stopEvent.Kind,
-        stopEvent.At);
+        stopEvent.At,
+        delaySec);
 
     private static string KindName(StopEventKind kind) => kind switch
     {
