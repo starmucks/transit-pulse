@@ -41,6 +41,37 @@ public sealed class VehiclePositionStoreTests(PostgresFixture postgres) : IClass
         Assert.Equal(2, await CountAsync(database, "hsl", "40/415"));
     }
 
+    [Fact]
+    public async Task Insert_keeps_the_first_position_for_duplicate_keys_across_batches()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new VehiclePositionStore(database);
+        var first = Enriched("40/415", _t0, 60.17, 24.94);
+        var duplicate = Enriched("40/415", _t0, 60.18, 24.95);
+        var otherPositions = Enumerable.Range(1, 512)
+            .Select(i => Enriched("40/415", _t0.AddSeconds(i), 60.17, 24.94));
+        EnrichedPosition[] positions = [first, duplicate, .. otherPositions, duplicate];
+
+        Assert.Equal(513, await store.InsertManyAsync(positions, Ct));
+        Assert.Equal(513, await CountAsync(database, "hsl", "40/415"));
+        Assert.Equal((60.17, 24.94), await CoordinatesAsync(database, "hsl", "40/415", _t0));
+    }
+
+    [Fact]
+    public async Task Insert_rolls_back_earlier_batches_when_a_later_batch_is_invalid()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new VehiclePositionStore(database);
+        var validPositions = Enumerable.Range(0, 512)
+            .Select(i => Enriched("40/415", _t0.AddSeconds(i), 60.17, 24.94));
+        EnrichedPosition[] positions = [.. validPositions, null!];
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() => store.InsertManyAsync(positions, Ct));
+        Assert.Equal(0, await CountAsync(database, "hsl", "40/415"));
+    }
+
     private static EnrichedPosition Enriched(string vehicleId, DateTimeOffset at, double lat, double lon) =>
         new(
             new VehiclePosition(
