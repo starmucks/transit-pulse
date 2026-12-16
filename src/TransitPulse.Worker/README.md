@@ -19,6 +19,9 @@
 - **Latest map update per vehicle per Redis flush.** Within each flush the Worker keeps the last accepted update per
   feed and vehicle so the map sees current attributes and ETA without writing every thinned hot point. Earlier points
   in the same flush remain eligible for Timescale history. A failed Redis write retains the group for retry.
+- **Stop-event batches.** After one blocking poll the sink drains up to 15 more buffered records without waiting, then
+  writes them in one `StopEventStore` transaction. Offsets advance only after the group succeeds. Parse errors fall
+  back to per-record upserts; a PostgreSQL error leaves offsets uncommitted for replay.
 - **Flush telemetry.** `transitpulse.worker.positions_operation_duration` records successful Redis and Timescale
   flushes and Kafka offset commits. `transitpulse.worker.positions_flush_batch_size` records the position count passed
   to each store. The `operation` values are `redis_flush`, `timescale_flush` and `kafka_commit` (duration only).
