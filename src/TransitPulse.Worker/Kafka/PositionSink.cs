@@ -63,7 +63,7 @@ internal sealed partial class PositionSink(
             var nextCommit = timeProvider.GetUtcNow() + _kafka.CommitInterval;
             var pending = new List<TopicPartitionOffset>();
             var warmBuffer = new List<EnrichedPosition>();
-            var hotBuffer = new List<EnrichedPosition>();
+            var hotBuffer = new HotPositionBuffer(geoStore);
             var flushBlocked = false;
             while (!stopping.IsCancellationRequested)
             {
@@ -176,7 +176,7 @@ internal sealed partial class PositionSink(
 
     private async Task<bool> TryFlushAsync(
         List<EnrichedPosition> warmBuffer,
-        List<EnrichedPosition> hotBuffer,
+        HotPositionBuffer hotBuffer,
         CancellationToken stopping)
     {
         if (warmBuffer.Count == 0 && hotBuffer.Count == 0)
@@ -185,13 +185,14 @@ internal sealed partial class PositionSink(
         }
 
         // Hot Redis first so the map is not blocked on Timescale per-row inserts (C3; amends ADR-0015 write order).
-        if (hotBuffer.Count > 0)
+        var hotCount = hotBuffer.Count;
+        if (hotCount > 0)
         {
             var startedAt = Stopwatch.GetTimestamp();
             var start = _hotTraces.Count == 0 ? default : DateTimeOffset.UtcNow;
             try
             {
-                await geoStore.UpsertManyAsync(hotBuffer, stopping);
+                await hotBuffer.FlushAsync(stopping);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -201,9 +202,8 @@ internal sealed partial class PositionSink(
                 return false;
             }
 
-            metrics.Flushed("redis_flush", hotBuffer.Count, startedAt);
-            TraceFlush(_hotTraces, "redis flush", start, hotBuffer.Count);
-            hotBuffer.Clear();
+            metrics.Flushed("redis_flush", hotCount, startedAt);
+            TraceFlush(_hotTraces, "redis flush", start, hotCount);
         }
 
         var warmCount = warmBuffer.Count;
