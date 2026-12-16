@@ -72,6 +72,27 @@ public sealed class VehiclePositionStoreTests(PostgresFixture postgres) : IClass
         Assert.Equal(0, await CountAsync(database, "hsl", "40/415"));
     }
 
+    [Fact]
+    public async Task Insert_keeps_nullable_columns_aligned_with_their_vehicle()
+    {
+        var database = await postgres.CreateDatabaseAsync();
+        await SchemaMigrator.MigrateAsync(database, Ct);
+        var store = new VehiclePositionStore(database);
+        var sparse = new EnrichedPosition(
+            new VehiclePosition("hsl", "a", null, null, 60.17, 24.94, null, null, null, null, _t0), null, null);
+        var full = Enriched("b", _t0, 60.18, 24.95);
+
+        Assert.Equal(2, await store.InsertManyAsync([sparse, full], Ct));
+        await using var command = database.CreateCommand(
+            """
+            SELECT count(*)::int FROM public.vehicle_positions
+            WHERE (vehicle_id = 'a' AND ROW(bearing, speed_mps, route_id, trip_id, delay_sec, along_route_m) IS NULL)
+               OR (vehicle_id = 'b' AND bearing = 180 AND speed_mps = 8 AND route_id = '1009'
+                   AND trip_id = '1009_trip' AND delay_sec = 45 AND along_route_m = 1250.5)
+            """);
+        Assert.Equal(2, await command.ExecuteScalarAsync(Ct));
+    }
+
     private static EnrichedPosition Enriched(string vehicleId, DateTimeOffset at, double lat, double lon) =>
         new(
             new VehiclePosition(
