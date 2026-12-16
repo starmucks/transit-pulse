@@ -64,11 +64,17 @@ public sealed class StopEventStore(NpgsqlDataSource dataSource)
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         RecordDuration("begin_transaction", startedAt);
 
-        // Take locks in a consistent order across writers. OrderBy is stable for repeated IDs.
+        await using var batch = new NpgsqlBatch(connection, transaction);
+        // Keep separate statements so DELETE gets a fresh snapshot after a contended lock.
+        // Lock in stable ID order across writers and preserve delivery order within each ID.
         foreach (var item in events.OrderBy(e => e.Id, StringComparer.Ordinal))
         {
-            await WriteAsync(connection, transaction, item, cancellationToken);
+            AppendCommands(batch, item);
         }
+
+        startedAt = Stopwatch.GetTimestamp();
+        await batch.ExecuteNonQueryAsync(cancellationToken);
+        RecordDuration("write_batch", startedAt);
 
         startedAt = Stopwatch.GetTimestamp();
         await transaction.CommitAsync(cancellationToken);
@@ -76,65 +82,44 @@ public sealed class StopEventStore(NpgsqlDataSource dataSource)
         RecordDuration(events.Count == 1 ? "upsert" : "batch_upsert", upsertStartedAt);
     }
 
-    private async Task WriteAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
-        VehicleStopEvent stopEvent, CancellationToken cancellationToken)
+    private static void AppendCommands(NpgsqlBatch batch, VehicleStopEvent stopEvent)
     {
-        long startedAt;
-        // Serialize writers for this id: without it two concurrent delete+insert pairs can both miss and insert.
-        await using (var takeLock = new NpgsqlCommand(
-            "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))",
-            connection,
-            transaction))
-        {
-            takeLock.Parameters.Add(new NpgsqlParameter { Value = stopEvent.Id });
-            startedAt = Stopwatch.GetTimestamp();
-            await takeLock.ExecuteNonQueryAsync(cancellationToken);
-            RecordDuration("advisory_lock", startedAt);
-        }
+        var takeLock = new NpgsqlBatchCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))");
+        takeLock.Parameters.Add(new NpgsqlParameter { Value = stopEvent.Id });
+        batch.BatchCommands.Add(takeLock);
 
         // Bound the delete by time so Timescale can prune chunks; event ids already embed the service day.
-        await using (var delete = new NpgsqlCommand(
+        var delete = new NpgsqlBatchCommand(
             """
             DELETE FROM public.stop_events
             WHERE id = $1
               AND at >= $2 - interval '2 days'
               AND at <  $2 + interval '2 days'
-            """,
-            connection,
-            transaction))
-        {
-            delete.Parameters.Add(new NpgsqlParameter { Value = stopEvent.Id });
-            delete.Parameters.Add(new NpgsqlParameter { Value = stopEvent.At });
-            startedAt = Stopwatch.GetTimestamp();
-            await delete.ExecuteNonQueryAsync(cancellationToken);
-            RecordDuration("delete", startedAt);
-        }
+            """);
+        delete.Parameters.Add(new NpgsqlParameter { Value = stopEvent.Id });
+        delete.Parameters.Add(new NpgsqlParameter { Value = stopEvent.At });
+        batch.BatchCommands.Add(delete);
 
-        await using (var insert = new NpgsqlCommand(
+        var insert = new NpgsqlBatchCommand(
             """
             INSERT INTO public.stop_events (
                 id, feed_id, vehicle_id, trip_id, route_id, direction_id, service_date,
                 stop_id, stop_sequence, kind, at)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-            """,
-            connection,
-            transaction))
-        {
-            insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.Id });
-            insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.FeedId });
-            insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.VehicleId });
-            insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.TripId });
-            insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.RouteId });
-            insert.Parameters.Add(new NpgsqlParameter { Value = (short)stopEvent.DirectionId });
-            insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.ServiceDate });
-            insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.StopId });
-            insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.StopSequence });
-            insert.Parameters.Add(new NpgsqlParameter { Value = KindName(stopEvent.Kind) });
-            insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.At });
-            startedAt = Stopwatch.GetTimestamp();
-            await insert.ExecuteNonQueryAsync(cancellationToken);
-            RecordDuration("insert", startedAt);
-        }
+            """);
+        insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.Id });
+        insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.FeedId });
+        insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.VehicleId });
+        insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.TripId });
+        insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.RouteId });
+        insert.Parameters.Add(new NpgsqlParameter { Value = (short)stopEvent.DirectionId });
+        insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.ServiceDate });
+        insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.StopId });
+        insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.StopSequence });
+        insert.Parameters.Add(new NpgsqlParameter { Value = KindName(stopEvent.Kind) });
+        insert.Parameters.Add(new NpgsqlParameter { Value = stopEvent.At });
+        batch.BatchCommands.Add(insert);
     }
 
     private void RecordDuration(string operation, long startedAt) =>
