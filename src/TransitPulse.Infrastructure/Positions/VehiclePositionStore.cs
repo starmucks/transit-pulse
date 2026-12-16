@@ -17,7 +17,7 @@ public interface IVehiclePositionStore
 /// </summary>
 public sealed class VehiclePositionStore(NpgsqlDataSource dataSource) : IVehiclePositionStore
 {
-    private const int CommandsPerBatch = 512;
+    private const int RowsPerBatch = 512;
 
     /// <summary>
     /// Inserts each position; returns how many rows were newly written (conflicts count as zero).
@@ -38,60 +38,43 @@ public sealed class VehiclePositionStore(NpgsqlDataSource dataSource) : IVehicle
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         var written = 0;
 
-        foreach (var chunk in positions.Chunk(CommandsPerBatch))
+        foreach (var chunk in positions.Chunk(RowsPerBatch))
         {
-            await using var batch = new NpgsqlBatch(connection, transaction);
-            foreach (var enriched in chunk)
+            await using var insert = new NpgsqlCommand(
+                """
+                INSERT INTO public.vehicle_positions (
+                    feed_id, vehicle_id, observed_at, lon, lat, bearing, speed_mps,
+                    route_id, trip_id, delay_sec, along_route_m)
+                SELECT * FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                ON CONFLICT (feed_id, vehicle_id, observed_at) DO NOTHING
+                """,
+                connection,
+                transaction);
+
+            foreach (var item in chunk)
             {
-                batch.BatchCommands.Add(CreateInsert(enriched));
+                ArgumentNullException.ThrowIfNull(item);
             }
 
-            written += await batch.ExecuteNonQueryAsync(cancellationToken);
+            // Project the same ordered chunk into every column, including null values.
+            AddColumn(NpgsqlDbType.Text, row => row.Position.FeedId);
+            AddColumn(NpgsqlDbType.Text, row => row.Position.VehicleId);
+            AddColumn(NpgsqlDbType.TimestampTz, row => row.Position.ObservedAt);
+            AddColumn(NpgsqlDbType.Double, row => row.Position.Lon);
+            AddColumn(NpgsqlDbType.Double, row => row.Position.Lat);
+            AddColumn(NpgsqlDbType.Real, row => row.Position.Bearing);
+            AddColumn(NpgsqlDbType.Real, row => row.Position.SpeedMps);
+            AddColumn(NpgsqlDbType.Text, row => row.Schedule?.RouteId ?? row.Position.RouteId);
+            AddColumn(NpgsqlDbType.Text, row => row.Schedule?.TripId ?? row.Position.TripId);
+            AddColumn(NpgsqlDbType.Integer, row => row.DelaySec);
+            AddColumn(NpgsqlDbType.Double, row => row.Schedule?.AlongRouteMetres);
+            written += await insert.ExecuteNonQueryAsync(cancellationToken);
+
+            void AddColumn<T>(NpgsqlDbType type, Func<EnrichedPosition, T> select) =>
+                insert.Parameters.AddWithValue(NpgsqlDbType.Array | type, chunk.Select(select).ToArray());
         }
 
         await transaction.CommitAsync(cancellationToken);
         return written;
-    }
-
-    private static NpgsqlBatchCommand CreateInsert(EnrichedPosition enriched)
-    {
-        ArgumentNullException.ThrowIfNull(enriched);
-        var position = enriched.Position;
-        var insert = new NpgsqlBatchCommand(
-            """
-            INSERT INTO public.vehicle_positions (
-                feed_id, vehicle_id, observed_at, lon, lat, bearing, speed_mps,
-                route_id, trip_id, delay_sec, along_route_m)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-            ON CONFLICT (feed_id, vehicle_id, observed_at) DO NOTHING
-            """);
-        insert.Parameters.Add(new NpgsqlParameter { Value = position.FeedId });
-        insert.Parameters.Add(new NpgsqlParameter { Value = position.VehicleId });
-        insert.Parameters.Add(new NpgsqlParameter { Value = position.ObservedAt });
-        insert.Parameters.Add(new NpgsqlParameter { Value = position.Lon });
-        insert.Parameters.Add(new NpgsqlParameter { Value = position.Lat });
-        insert.Parameters.Add(new NpgsqlParameter { Value = (object?)position.Bearing ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.Real });
-        insert.Parameters.Add(new NpgsqlParameter { Value = (object?)position.SpeedMps ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.Real });
-        insert.Parameters.Add(new NpgsqlParameter
-        {
-            Value = (object?)(enriched.Schedule?.RouteId ?? position.RouteId) ?? DBNull.Value,
-            NpgsqlDbType = NpgsqlDbType.Text,
-        });
-        insert.Parameters.Add(new NpgsqlParameter
-        {
-            Value = (object?)(enriched.Schedule?.TripId ?? position.TripId) ?? DBNull.Value,
-            NpgsqlDbType = NpgsqlDbType.Text,
-        });
-        insert.Parameters.Add(new NpgsqlParameter
-        {
-            Value = (object?)enriched.DelaySec ?? DBNull.Value,
-            NpgsqlDbType = NpgsqlDbType.Integer,
-        });
-        insert.Parameters.Add(new NpgsqlParameter
-        {
-            Value = (object?)enriched.Schedule?.AlongRouteMetres ?? DBNull.Value,
-            NpgsqlDbType = NpgsqlDbType.Double,
-        });
-        return insert;
     }
 }

@@ -5,9 +5,9 @@
 **Updated:** 2026-12-16 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
+- **8.1.** Warm `vehicle_positions` inserts use `INSERT … SELECT FROM unnest` (≤512 rows) so Timescale gets one set-based write per chunk under ×10.
 - **8.1.** Stop-event sink drains up to 16 Kafka records per loop and upserts them in one store transaction (hot15h stop lag still ~57k / drain ~997 s without this).
 - **8.1.** Position sink keeps the latest map update per vehicle per Redis flush so ×10 hot writes do not multiply by every thinned point.
-- **8.1.** Warm `vehicle_positions` inserts use bounded Npgsql batches (≤512) per flush so Timescale is not one round-trip per row under ×10.
 - **8.1.** Processor event-time partition pacing (20 s / 10 s) bounds bunching pending and Redis checkpoints under ×10; Worker positions lag fell. [Evidence](benchmarks.md#event-time-partition-pacing-under-ten-times-speed). C2 remains open on the Worker path.
 - **8.1.** Ingestor now separates equal and older timestamps. [Archive verification](benchmarks.md#checking-timestamp-rejections-against-the-live-run) matched all three live feed totals.
 - **8.1.** [Three-city peak](benchmarks.md#three-city-live-peak) sustained 810 positions/s. All groups drained within 3.53 s. Raw Helsinki p95 was 2,376 ms with the host clock about 760 ms fast.
@@ -36,7 +36,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Remeasure ×10 with stop-event batches (after hot Redis: drain ~997 s, positions peak ~1.06M, stop peak ~57k). Repeat Helsinki latency with synchronized clocks.
+1. Remeasure ×10 after unnest position inserts (stop15h: drain ~735 s, positions peak ~1.34M, Worker ~8.8k/s vs Processor ~12.1k/s). Then stop NpgsqlBatch / flush rearm if needed. Repeat Helsinki latency with synchronized clocks.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы
