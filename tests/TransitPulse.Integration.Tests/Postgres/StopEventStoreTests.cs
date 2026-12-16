@@ -40,8 +40,8 @@ public sealed class StopEventStoreTests(PostgresFixture postgres) : IClassFixtur
 
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
         Assert.Equal(
-            ["open_connection", "begin_transaction", "advisory_lock", "delete", "insert", "commit", "upsert",
-             "open_connection", "begin_transaction", "advisory_lock", "delete"],
+            ["open_connection", "begin_transaction", "write_batch", "commit", "upsert",
+             "open_connection", "begin_transaction"],
             timings.GetMeasurementSnapshot().Select(m => m.Tags["operation"]));
         Assert.Equal((1, arrival.At), await CountAndAtAsync(database, arrival.Id));
     }
