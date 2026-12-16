@@ -416,7 +416,7 @@ public sealed class ProcessorRecoveryTests :
             return inner.Load();
         }
 
-        public void Save(ProcessorCheckpointSnapshot snapshot) => inner.Save(snapshot);
+        public long Save(ProcessorCheckpointSnapshot snapshot) => inner.Save(snapshot);
     }
 
     private sealed class FaultingCheckpointStore(IProcessorCheckpointStore inner, Exception? saveFault) : IProcessorCheckpointStore
@@ -431,7 +431,7 @@ public sealed class ProcessorRecoveryTests :
             return LastLoaded;
         }
 
-        public void Save(ProcessorCheckpointSnapshot snapshot)
+        public long Save(ProcessorCheckpointSnapshot snapshot)
         {
             if (SaveFault is { } fault)
             {
@@ -439,7 +439,7 @@ public sealed class ProcessorRecoveryTests :
                 throw fault;
             }
 
-            inner.Save(snapshot);
+            return inner.Save(snapshot);
         }
     }
 }

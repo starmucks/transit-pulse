@@ -39,14 +39,24 @@ internal sealed partial class PositionConsumer(
     private static readonly TimeSpan _flushTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan _queueFullBackoff = TimeSpan.FromMilliseconds(100);
 
+    // How often Pause/Resume runs; every message would spam the client under ×10 replay.
+    private const int PaceEveryMessages = 2_048;
+
     private readonly ProcessorKafkaOptions _options = options.Value;
+    private readonly EventTimePartitionPacer _eventTimePacer = new(
+        options.Value.EventTimeSkewPause,
+        options.Value.EventTimeSkewResume);
     private BunchingEventTimeBuffer _bunching = new(schedule.TimeZoneFor);
 
     // Touched only by the loop.
     private readonly Dictionary<int, PartitionState> _partitions = [];
     private readonly Dictionary<int, HashSet<(string FeedId, string VehicleId)>> _bunchingVehicles = [];
+    private readonly Dictionary<int, DateTimeOffset> _latestObservedAt = [];
     private readonly List<BunchingEvent> _bunchingEvents = [];
     private long _unreadable;
+    private long _handled;
+    private long _idlePolls;
+    private long _lastCheckpointBytes;
     private TopicPartitionOffset? _firstUnreadable;
     private bool _abandoned;
 
@@ -76,20 +86,35 @@ internal sealed partial class PositionConsumer(
                 ThrowIfFailed();
                 if (TryConsume(consumer) is { } result)
                 {
+                    _idlePolls = 0;
                     if (result.IsPartitionEOF)
                     {
                         HandlePartitionEnd(result.Partition.Value, producer, stopping);
+                        // An EOF on a lagging partition can free paused leaders that have nothing left to wait for.
+                        PacePartitions(consumer);
                     }
                     else
                     {
                         Handle(result, producer, stopping);
+                        _handled++;
+                        if ((_handled % PaceEveryMessages) == 0)
+                        {
+                            PacePartitions(consumer);
+                        }
                     }
+                }
+                else if (_eventTimePacer.PausedCount > 0 && ++_idlePolls >= 5)
+                {
+                    // Catch-up finished or only paused partitions still have data: release them so the stream can drain.
+                    ResumeAllPaused(consumer);
+                    _idlePolls = 0;
                 }
 
                 var now = timeProvider.GetUtcNow();
                 if (now >= nextCommit)
                 {
                     CommitProcessed(consumer, producer, _partitions.Keys);
+                    ReportEventTimeState();
                     nextCommit = timeProvider.GetUtcNow() + _options.CommitInterval;
                 }
 
@@ -156,6 +181,11 @@ internal sealed partial class PositionConsumer(
         try
         {
             var position = ReadWithAttempts(result.Message.Key, result.Message.Value);
+            if (!_latestObservedAt.TryGetValue(partition, out var latest) || position.ObservedAt > latest)
+            {
+                _latestObservedAt[partition] = position.ObservedAt;
+            }
+
             processed = state.ProcessParsed(
                 result.Offset.Value,
                 result.Message.Key
@@ -401,7 +431,7 @@ internal sealed partial class PositionConsumer(
             return;
         }
 
-        checkpoints.Save(ProcessorCheckpoint.Capture(_partitions, _bunching, _bunchingVehicles));
+        _lastCheckpointBytes = checkpoints.Save(ProcessorCheckpoint.Capture(_partitions, _bunching, _bunchingVehicles));
         // Crash window for ADR-0014 tests: checkpoint is durable, Kafka offsets are not yet committed.
         commitBarrier.AfterCheckpointSaved();
 
@@ -445,6 +475,8 @@ internal sealed partial class PositionConsumer(
         }
 
         _bunching.Assign(partitions);
+        // A new assignment invalidates pause decisions; resume everything this client still holds.
+        ClearEventTimePacing(consumer, assigned);
         LogAssigned(partitions);
         return
         [
@@ -560,12 +592,14 @@ internal sealed partial class PositionConsumer(
         foreach (var partition in partitions)
         {
             _partitions.Remove(partition);
+            _latestObservedAt.Remove(partition);
             if (_bunchingVehicles.Remove(partition, out var vehicles))
             {
                 forgotten.AddRange(vehicles);
             }
         }
 
+        _eventTimePacer.Forget(partitions);
         _bunching.Remove(partitions, forgotten);
     }
 
@@ -593,6 +627,86 @@ internal sealed partial class PositionConsumer(
             LogUnreadable(_unreadable, _firstUnreadable!.ToString());
             _unreadable = 0;
             _firstUnreadable = null;
+        }
+    }
+
+    private void PacePartitions(IConsumer<string, byte[]> consumer)
+    {
+        if (!_eventTimePacer.Enabled)
+        {
+            return;
+        }
+
+        var (pause, resume) = _eventTimePacer.Decide(_latestObservedAt, _partitions.Count);
+        if (pause.Count > 0)
+        {
+            consumer.Pause([.. pause.Select(id => new TopicPartition(_options.InputTopic, id))]);
+        }
+
+        if (resume.Count > 0)
+        {
+            consumer.Resume([.. resume.Select(id => new TopicPartition(_options.InputTopic, id))]);
+        }
+    }
+
+    private void ResumeAllPaused(IConsumer<string, byte[]> consumer)
+    {
+        var paused = _eventTimePacer.PausedPartitions;
+        if (paused.Count == 0)
+        {
+            return;
+        }
+
+        consumer.Resume([.. paused.Select(id => new TopicPartition(_options.InputTopic, id))]);
+        _eventTimePacer.Clear();
+    }
+
+    private void ClearEventTimePacing(IConsumer<string, byte[]> consumer, List<TopicPartition> assigned)
+    {
+        if (_eventTimePacer.PausedCount > 0 && assigned.Count > 0)
+        {
+            consumer.Resume(assigned);
+        }
+
+        _eventTimePacer.Clear();
+        _latestObservedAt.Clear();
+    }
+
+    private void ReportEventTimeState()
+    {
+        var skewSeconds = 0d;
+        if (_latestObservedAt.Count > 0)
+        {
+            var min = DateTimeOffset.MaxValue;
+            var max = DateTimeOffset.MinValue;
+            foreach (var when in _latestObservedAt.Values)
+            {
+                if (when < min)
+                {
+                    min = when;
+                }
+
+                if (when > max)
+                {
+                    max = when;
+                }
+            }
+
+            skewSeconds = (max - min).TotalSeconds;
+        }
+
+        metrics.SetEventTimeState(
+            _bunching.PendingCount,
+            _eventTimePacer.PausedCount,
+            skewSeconds,
+            _lastCheckpointBytes);
+
+        if (Environment.GetEnvironmentVariable("TP_PROCESSOR_EVENT_TIME_DIAG") == "1")
+        {
+            Console.WriteLine(
+                string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    $"EVENT_TIME n={_handled} pending={_bunching.PendingCount} paused={_eventTimePacer.PausedCount} skew_s={skewSeconds:F3} checkpoint_bytes={_lastCheckpointBytes}"));
         }
     }
 

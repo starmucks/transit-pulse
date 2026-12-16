@@ -336,7 +336,11 @@ public sealed class ReplayRegressionTests : IClassFixture<RedpandaFixture>, ICla
 
         public ProcessorCheckpointSnapshot? Load() => _value;
 
-        public void Save(ProcessorCheckpointSnapshot snapshot) => _value = snapshot;
+        public long Save(ProcessorCheckpointSnapshot snapshot)
+        {
+            _value = snapshot;
+            return 0;
+        }
     }
 }
 

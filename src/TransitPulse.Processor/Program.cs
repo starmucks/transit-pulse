@@ -18,6 +18,11 @@ builder.Services.AddOptions<ProcessorKafkaOptions>()
     .BindConfiguration(ProcessorKafkaOptions.SectionName)
     .Validate(o => !string.IsNullOrWhiteSpace(o.BootstrapServers), "Kafka:BootstrapServers is required.")
     .Validate(o => o.CommitInterval > TimeSpan.Zero, "Kafka:CommitInterval must be positive.")
+    .Validate(o => o.EventTimeSkewPause >= TimeSpan.Zero, "Kafka:EventTimeSkewPause must not be negative.")
+    .Validate(o => o.EventTimeSkewResume >= TimeSpan.Zero, "Kafka:EventTimeSkewResume must not be negative.")
+    .Validate(
+        o => o.EventTimeSkewPause == TimeSpan.Zero || o.EventTimeSkewResume <= o.EventTimeSkewPause,
+        "Kafka:EventTimeSkewResume must not exceed Kafka:EventTimeSkewPause.")
     .Validate(o => o.ProcessingAttempts is >= 1 and <= 10, "Kafka:ProcessingAttempts must be within [1, 10].")
     .Validate(
         o => o.AutoOffsetReset is "Earliest" or "Latest",

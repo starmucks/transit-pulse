@@ -8,7 +8,8 @@ internal interface IProcessorCheckpointStore
 {
     ProcessorCheckpointSnapshot? Load();
 
-    void Save(ProcessorCheckpointSnapshot snapshot);
+    /// <summary>Persists the snapshot and returns the serialized payload size in bytes.</summary>
+    long Save(ProcessorCheckpointSnapshot snapshot);
 }
 
 internal sealed class ProcessorCheckpointStore(ICheckpointBlobStore blobs) : IProcessorCheckpointStore
@@ -19,8 +20,12 @@ internal sealed class ProcessorCheckpointStore(ICheckpointBlobStore blobs) : IPr
         return payload is null ? null : ProcessorCheckpointSerializer.Deserialize(payload);
     }
 
-    public void Save(ProcessorCheckpointSnapshot snapshot) =>
-        blobs.Save(ProcessorCheckpointSerializer.Serialize(snapshot));
+    public long Save(ProcessorCheckpointSnapshot snapshot)
+    {
+        var payload = ProcessorCheckpointSerializer.Serialize(snapshot);
+        blobs.Save(payload);
+        return payload.LongLength;
+    }
 }
 
 internal interface ICheckpointBlobStore

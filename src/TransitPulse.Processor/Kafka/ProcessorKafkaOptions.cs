@@ -39,6 +39,17 @@ internal sealed class ProcessorKafkaOptions
     public TimeSpan CommitInterval { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Pause a partition once its latest observed time leads the slowest assigned partition by more than this. Zero
+    /// disables event-time pacing. Bounds the bunching pending set that each Redis checkpoint must serialize.
+    /// </summary>
+    public TimeSpan EventTimeSkewPause { get; set; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Resume a paused partition once its lead falls below this. Must not exceed <see cref="EventTimeSkewPause"/>.
+    /// </summary>
+    public TimeSpan EventTimeSkewResume { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// Where to start when a partition has no committed offset. Default <c>Earliest</c> keeps history;
     /// <c>Latest</c> is for a local cold start that must not replay a retained backlog against a newer GTFS schedule.
     /// </summary>
