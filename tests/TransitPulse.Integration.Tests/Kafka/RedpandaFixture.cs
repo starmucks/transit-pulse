@@ -6,7 +6,8 @@ namespace TransitPulse.Integration.Tests.Kafka;
 public sealed class RedpandaFixture : IAsyncLifetime
 {
     // The version the AppHost runs, so tests exercise the broker the system uses.
-    private readonly RedpandaContainer _container = new RedpandaBuilder("redpandadata/redpanda:v26.2.4").Build();
+    // mirror.gcr.io: Docker Hub pull-through so CI avoids Hub 429 on shared GHA IPs.
+    private readonly RedpandaContainer _container = new RedpandaBuilder("mirror.gcr.io/redpandadata/redpanda:v26.2.4").Build();
 
     /// <summary><c>host:port</c> of the broker's Kafka listener.</summary>
     public string BootstrapServers { get; private set; } = "";

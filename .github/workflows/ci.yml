@@ -17,6 +17,10 @@ concurrency:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # Ephemeral runners: skip Ryuk so CI never pulls testcontainers/ryuk from Docker Hub
+  # (Hub 429 / "too many failed login attempts" on shared GHA IPs). Fixtures pull via
+  # mirror.gcr.io instead of docker.io — see PostgresFixture / RedisFixture / RedpandaFixture.
+  TESTCONTAINERS_RYUK_DISABLED: "true"
 
 jobs:
   build:
