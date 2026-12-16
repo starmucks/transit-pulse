@@ -690,7 +690,7 @@ public sealed class PositionConsumerTests(RedpandaFixture redpanda) : IClassFixt
             return Value;
         }
 
-        public void Save(ProcessorCheckpointSnapshot snapshot)
+        public long Save(ProcessorCheckpointSnapshot snapshot)
         {
             Value = snapshot;
             OnSave?.Invoke(snapshot);
@@ -698,6 +698,8 @@ public sealed class PositionConsumerTests(RedpandaFixture redpanda) : IClassFixt
             {
                 throw SaveFailure;
             }
+
+            return 0;
         }
     }
 

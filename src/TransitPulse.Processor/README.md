@@ -40,6 +40,11 @@
   headway for 30 s opens one episode, and 30 s of recovery closes it. A per-partition watermark restores event-time order
   before comparison; Kafka partition EOF releases idle partitions. Revoke/lost removes that partition's queued and active
   vehicles.
+- **Event-time pacing bounds Redis checkpoints under uneven fetch** (`Kafka:EventTimeSkewPause` / `EventTimeSkewResume`,
+  defaults 20 s / 10 s). Partitions whose latest `ObservedAt` leads the slowest assigned partition are paused until the
+  others catch up. Without this, ×10 replay can grow the bunching pending set into tens of megabytes and time out the
+  Redis checkpoint write. Zero pause skew disables pacing. Gauges: `bunching_pending`, `event_time_skew`,
+  `event_time_paused`, `checkpoint_bytes`.
 - **State belongs to a partition:** it is dropped when the partition is revoked or lost. A lost partition is never committed:
   it already belongs to another consumer.
 - **Same partitioner as the Ingestor** (`Murmur2Random`): a vehicle keeps its partition number from topic to topic.

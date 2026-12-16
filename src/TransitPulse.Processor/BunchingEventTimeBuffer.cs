@@ -22,6 +22,9 @@ internal sealed class BunchingEventTimeBuffer
     private long _nextSequence;
     private DateTimeOffset _processedThrough;
 
+    /// <summary>Observations waiting for the process-wide watermark. Used to size Redis checkpoints under load.</summary>
+    internal int PendingCount => _pending.Count;
+
     public BunchingEventTimeBuffer(TimeZoneInfo timeZone)
         : this(_ => timeZone ?? throw new ArgumentNullException(nameof(timeZone)))
     {

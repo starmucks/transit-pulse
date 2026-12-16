@@ -1418,6 +1418,31 @@ updates. This measures replay delay only. The comparison panel received
 four HTTP 404 responses for the two unloaded cities. C2 remains open for replay. See the
 [separate weekday peak check](#three-city-live-peak) for live traffic.
 
+
+
+### Event-time partition pacing under ten times speed
+
+On an uneven fetch the process-wide bunching watermark tracks the slowest
+partition, so leaders grow a large pending set that every Redis checkpoint
+must serialize. Pausing partitions whose latest `ObservedAt` leads the
+slowest assigned partition by more than 20 s (resume below 10 s) bounds that
+set. Disable with `Kafka:EventTimeSkewPause=00:00:00`.
+
+Local evidence on the same HSL 2026-11-04 06:00–07:00 UTC hour at ×10, with
+stop-batch Worker EOF notifications off:
+
+| Run | Drain | Peak Processor Kafka lag | Peak Worker positions lag | Peak bunching pending | Peak checkpoint |
+|---|---:|---:|---:|---:|---:|
+| Unpaced (`fill15h`) | 479 s | 1,007,191 | 355,969 | — | — |
+| Paced 20 s / 10 s (`p15pace`) | 538 s | 1,529,218 | 134,040 | 33,926 | 16.3 MB |
+
+Isolated Processor-only pacing on the same raw topic cut peak pending about
+7× (≈525k → ≈70k) and peak checkpoint about 7× (≈220 MB → ≈30 MB) for ≈5%
+extra wall time. Full-pipeline Kafka Processor lag rises under pacing because
+paused partitions hold an unconsumed backlog; treat pending count and
+checkpoint bytes as the success metrics. Worker positions lag fell. C2 remains
+open on the Worker write path.
+
 ## Map and API load
 
 On 2026-12-13, k6 1.4.2 ran on the same Windows host as the four .NET 10

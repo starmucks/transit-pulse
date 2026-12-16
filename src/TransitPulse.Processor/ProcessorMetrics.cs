@@ -81,6 +81,10 @@ internal sealed class ProcessorMetrics
 
     // Replaced as a whole by the loop, read by the exporter's thread.
     private Measurement<long>[] _lag = [];
+    private long _bunchingPending;
+    private long _eventTimePaused;
+    private double _eventTimeSkewSeconds;
+    private long _checkpointBytes;
 
     /// <summary>Creates the instruments.</summary>
     /// <param name="meterFactory">Source of the meter.</param>
@@ -125,6 +129,26 @@ internal sealed class ProcessorMetrics
             // Dense around the off-route threshold, which is to be chosen from this distribution.
             new InstrumentAdvice<double> { HistogramBucketBoundaries = [5, 10, 20, 30, 50, 75, 100, 200, 500, 1000] });
         meter.CreateObservableGauge("transitpulse.processor.lag", () => Volatile.Read(ref _lag), "{message}", "Messages in a partition not read yet.");
+        meter.CreateObservableGauge(
+            "transitpulse.processor.bunching_pending",
+            () => Volatile.Read(ref _bunchingPending),
+            "{observation}",
+            "Bunching observations waiting for the process-wide event-time watermark.");
+        meter.CreateObservableGauge(
+            "transitpulse.processor.event_time_paused",
+            () => Volatile.Read(ref _eventTimePaused),
+            "{partition}",
+            "Input partitions paused because their observed time leads the slowest assigned partition.");
+        meter.CreateObservableGauge(
+            "transitpulse.processor.event_time_skew",
+            () => Volatile.Read(ref _eventTimeSkewSeconds),
+            "s",
+            "Lead of the newest assigned partition over the oldest, in observed event time.");
+        meter.CreateObservableGauge(
+            "transitpulse.processor.checkpoint_bytes",
+            () => Volatile.Read(ref _checkpointBytes),
+            "By",
+            "Serialized Processor checkpoint size written to Redis at the last successful save.");
     }
 
     /// <summary>Counts one message. Called by the loop only.</summary>
@@ -228,5 +252,14 @@ internal sealed class ProcessorMetrics
     {
         Measurement<long>[] lag = [.. partitions.Select(p => new Measurement<long>(p.Lag, new KeyValuePair<string, object?>("partition", p.Partition)))];
         Volatile.Write(ref _lag, lag);
+    }
+
+    /// <summary>Publishes event-time pacing and checkpoint size. Called by the loop only.</summary>
+    public void SetEventTimeState(int pending, int pausedPartitions, double skewSeconds, long checkpointBytes)
+    {
+        Volatile.Write(ref _bunchingPending, pending);
+        Volatile.Write(ref _eventTimePaused, pausedPartitions);
+        Volatile.Write(ref _eventTimeSkewSeconds, skewSeconds);
+        Volatile.Write(ref _checkpointBytes, checkpointBytes);
     }
 }
