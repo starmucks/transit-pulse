@@ -5,6 +5,7 @@
 **Updated:** 2026-12-16 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
+- **8.1.** Live Helsinki source→browser with a synchronized host clock: raw p95 **1,127 ms** (18,300 samples); NTP offset stayed within about ±12 ms before/after. [Evidence](benchmarks.md#live-helsinki-with-a-synchronized-host-clock).
 - **8.1.** After unnest positions, stop `NpgsqlBatch` and flush rearm, ×10 HSL remasure (`opt15h`) drained in 445 s with peak positions lag ~157k (was ~1.34M on stop15h); Worker commit ~11.8k/s ≈ arrive ~12.0k/s. [Evidence](benchmarks.md#worker-write-path-under-ten-times-speed).
 - **8.1.** Position sink rearms an expired flush deadline after a slow write so the next interval can fill instead of flushing on the first new message.
 - **8.1.** Stop-event grouped upserts send lock/delete/insert as one `NpgsqlBatch` per transaction so Timescale is not three round-trips per event under ×10.
@@ -39,7 +40,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Repeat Helsinki source-to-browser latency with synchronized clocks; keep C2 charts/evidence current for the ×10 Worker path.
+1. Remeasure three-city peak browser latency with synchronized clocks if raw Helsinki still looks >2 s after host-offset correction; otherwise close C3 evidence and keep C2 charts current.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы

@@ -183,11 +183,12 @@ The [stop event profile](../benchmarks.md#stop-event-request-profile)
 identified repeated copies of the stop catalogue. Reusing an immutable
 snapshot reduced event GET p95 to about 26 ms in both fixed-window runs.
 The [live HSL window](../benchmarks.md#live-helsinki-source-to-browser)
-recorded 1,607 ms source-to-browser p95 and 908 ms ingestion-to-browser
-p95. A post-run check found the host clock about 450 ms fast.
-During the [three-city peak](../benchmarks.md#peak-browser-latency),
-raw Helsinki p95 reached 2,376 ms. Repeat with synchronized clocks to
-assess the 2 s threshold.
+recorded 1,607 ms source-to-browser p95 with the host about 450 ms fast.
+A [synchronized remasure](../benchmarks.md#live-helsinki-with-a-synchronized-host-clock)
+reached 1,127 ms raw p95 (NTP within about ±12 ms). During the
+[three-city peak](../benchmarks.md#peak-browser-latency), raw Helsinki p95
+reached 2,376 ms with the host about 760 ms fast — remasure with a
+synchronized clock if that window still exceeds 2 s after correcting offset.
 
 ## 8.4 Deployment
 

@@ -1691,6 +1691,31 @@ API health passed and the dead-letter topic was empty. Four punctuality
 requests for Boston and Bergen returned 404 on the Helsinki-only database.
 This run does not cover three-city consumer lag during a weekday peak.
 
+### Live Helsinki with a synchronized host clock
+
+On 2026-12-16 the host clock was stepped to public NTP before the run
+(median about 716 ms fast beforehand). Pre-run offsets against Cloudflare,
+Google and Windows NTP were −5 / +12 / 0 ms; post-run +6 / +2 / +6 ms.
+Chrome accepted 18,300 changed observations between 19:06:19 and
+19:09:27 UTC. Raw source-to-browser p95 was 1,127 ms (p50 330 ms, p99
+1,390 ms). No samples had missing stamps or fell outside 0–120 s.
+
+| Segment | p50 (ms) | p95 (ms) | p99 (ms) |
+| --- | ---: | ---: | ---: |
+| HSL observation to browser | 330 | 1127 | 1390 |
+| Observation to Ingestor | 166 | 678 | 1000 |
+| Ingestor to browser | 145 | 850 | 1125 |
+| Ingestor to Redis write start | 84 | 781 | 1040 |
+| Redis write start to API send | 59 | 110 | 128 |
+| API send to browser | 1 | 3 | 5 |
+
+Versus the [unsynchronized window](#live-helsinki-source-to-browser)
+(1,607 ms p95 with the host about 450 ms fast), most of the raw gap was
+clock error. Internal ingestion-to-browser p95 stayed similar (850 ms vs
+908 ms). Off-peak C3 (p95 &lt; 2 s) holds with a bounded clock. The
+[three-city peak](#peak-browser-latency) remasure with synchronized clocks
+remains if that window still exceeds 2 s after correcting host offset.
+
 ## Three-city live peak
 
 On Tuesday 15 December 2026, the local Release stack at `cb3a56a` ran for
