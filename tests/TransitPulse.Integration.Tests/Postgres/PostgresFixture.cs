@@ -7,7 +7,8 @@ namespace TransitPulse.Integration.Tests.Postgres;
 public sealed class PostgresFixture : IAsyncLifetime
 {
     // The image the AppHost runs (TimescaleDB + PostGIS), so migrations meet the server the system uses.
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("timescale/timescaledb-ha:pg17.11-ts2.30.2").Build();
+    // mirror.gcr.io: Docker Hub pull-through so CI avoids Hub 429 on shared GHA IPs.
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("mirror.gcr.io/timescale/timescaledb-ha:pg17.11-ts2.30.2").Build();
 
     private readonly List<NpgsqlDataSource> _dataSources = [];
     private int _databases;

@@ -6,7 +6,8 @@ namespace TransitPulse.Replay.Tests.Postgres;
 /// <summary>One Postgres server in Docker per test class; each test takes its own empty database.</summary>
 public sealed class PostgresFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("timescale/timescaledb-ha:pg17.11-ts2.30.2").Build();
+    // mirror.gcr.io: Docker Hub pull-through so CI avoids Hub 429 on shared GHA IPs.
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("mirror.gcr.io/timescale/timescaledb-ha:pg17.11-ts2.30.2").Build();
 
     private readonly List<NpgsqlDataSource> _dataSources = [];
     private int _databases;

@@ -1714,9 +1714,9 @@ Chrome accepted 18,300 changed observations between 19:06:19 and
 Versus the [unsynchronized window](#live-helsinki-source-to-browser)
 (1,607 ms p95 with the host about 450 ms fast), most of the raw gap was
 clock error. Internal ingestion-to-browser p95 stayed similar (850 ms vs
-908 ms). Off-peak C3 (p95 &lt; 2 s) holds with a bounded clock. The
-[three-city peak](#peak-browser-latency) meets C3 after the same style of
-host-offset correction (1,616 ms p95).
+908 ms). Off-peak C3 (p95 &lt; 2 s) holds with a bounded clock. See also the
+[synced evening three-city remasure](#synced-clock-three-city-evening-hour)
+(1,197 ms raw p95) and the [peak](#peak-browser-latency) corrected 1,616 ms.
 
 ## Three-city live peak
 
@@ -1857,8 +1857,20 @@ The host was 751 ms ahead of the median NTP reference before the run and
 accepted observation (same filter: 0–120 s) gives source-to-browser
 p50/p95/p99 of **465 / 1,616 / 3,155 ms**. Ingestor-to-browser stays on the
 host clock alone (1,073 ms p95). With that correction the peak window meets
-C3 (p95 &lt; 2 s). A future synchronized-clock remasure can replace the
-corrected figure; it is not required to keep C3 open for this evidence.
+C3 (p95 &lt; 2 s).
+
+### Synced-clock three-city evening hour
+
+On 2026-12-16 the host stayed within about ±30 ms of public NTP (median
+~15 ms ahead before capture, ~31 ms after). A three-city live run started
+at 19:46 UTC (evening Helsinki, not the Dec-15 weekday peak). Capture
+produced **174,554** Helsinki source→browser samples over ~35.6 minutes
+before the Processor stopped on a Redis `WAITAOF` timeout while saving a
+checkpoint. Among those samples, source-to-browser p50/p95/p99 were
+**387 / 1,197 / 1,983 ms**; ingestor-to-browser p95 was 1,000 ms. No
+samples fell outside 0–120 s. Raw p95 under 2 s with a synchronized clock
+matches the corrected Dec-15 peak figure and the off-peak synced Helsinki
+window.
 
 ### Repeating the three-city run
 

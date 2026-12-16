@@ -5,6 +5,9 @@
 **Updated:** 2026-12-16 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
+- **8.1.** Synced-clock three-city evening remasure: source→browser p95 **1,197 ms** (174,554 samples, NTP ±30 ms); Processor later hit Redis `WAITAOF` timeout. [Evidence](benchmarks.md#synced-clock-three-city-evening-hour).
+- **Phase A ended** (ADR-0016): collector2 unreachable 2026-12-16 (SSH/ping timeout); no replacement always-on VPS.
+- **CI:** Replay matrix widened to 5 attempts; `replay-gate` tolerates empty artifact download then fails on count (prefer full workflow rerun).
 - **8.1.** Stop events carry `delay_sec` from Processor → Worker → `stop_events` so punctuality CAGG / UI are not stuck on null.
 - **8.1.** Three-city peak browser p95 is **1,616 ms** after linear host-clock correction (raw 2,376 ms; host ~751–768 ms fast). [Evidence](benchmarks.md#peak-browser-latency). Off-peak synced live was 1,127 ms.
 - **8.1.** Live Helsinki source→browser with a synchronized host clock: raw p95 **1,127 ms** (18,300 samples); NTP offset stayed within about ±12 ms before/after. [Evidence](benchmarks.md#live-helsinki-with-a-synchronized-host-clock).
@@ -43,13 +46,11 @@
 
 ## Следующий шаг
 1. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост / 8.4 production-shaped Compose — когда есть провайдер.
-2. Optional: synchronized-clock remasure of the three-city peak hour to replace the corrected 1,616 ms figure with a raw one.
 
 ## Известные проблемы
 - Сбои сети хостера 22.11 и 25.11 зафиксированы в `COVERAGE.md` и исключены из окон обучения и оценки.
-- Фаза A: добить оплаченный период и свернуть always-on сбор (без замены VPS) — ADR-0016.
-- C3: off-peak synced live 1,127 ms; peak hour 1,616 ms after host-clock correction (raw 2,376 ms). Optional synced peak remasure remains.
-- CI: `Replay.Tests` SIGSEGV (exit 139) sticky на VM — pin `ubuntu-24.04`, matrix + `replay-gate`.
+- C3: synced off-peak 1,127 ms; synced evening three-city 1,197 ms; Dec-15 peak 1,616 ms after clock correction.
+- CI: `Replay.Tests` SIGSEGV (exit 139) sticky на VM — pin `ubuntu-24.04`, 5-way matrix + `replay-gate` (full `gh run rerun`, not `--failed`).
 - Aspire AppHost: Kafka advertise/bootstrap — `127.0.0.1:19092` (Windows `localhost`→`::1`); demo compose ещё с `localhost`.
 - Aspire Redpanda container SIGSEGV (exit 139) при cold start — live ingest рвётся; детектор 5.3 проверен через warm seed.
 - Хук перед коммитом смотрит `$CLAUDE_PROJECT_DIR`, а не worktree.

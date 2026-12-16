@@ -188,8 +188,9 @@ A [synchronized remasure](../benchmarks.md#live-helsinki-with-a-synchronized-hos
 reached 1,127 ms raw p95 (NTP within about ±12 ms). During the
 [three-city peak](../benchmarks.md#peak-browser-latency), raw Helsinki p95
 was 2,376 ms with the host about 751–768 ms fast; after linear offset
-correction p95 is **1,616 ms** (C3 met). An optional synchronized remasure
-can replace the corrected figure.
+correction p95 is **1,616 ms**. A
+[synced evening three-city remasure](../benchmarks.md#synced-clock-three-city-evening-hour)
+reached **1,197 ms** raw p95 (NTP within about ±30 ms).
 
 ## 8.4 Deployment
 

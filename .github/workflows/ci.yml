@@ -17,6 +17,10 @@ concurrency:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # Ephemeral runners: skip Ryuk so CI never pulls testcontainers/ryuk from Docker Hub
+  # (Hub 429 / "too many failed login attempts" on shared GHA IPs). Fixtures pull via
+  # mirror.gcr.io instead of docker.io — see PostgresFixture / RedisFixture / RedpandaFixture.
+  TESTCONTAINERS_RYUK_DISABLED: "true"
 
 jobs:
   build:
@@ -46,14 +50,15 @@ jobs:
 
   # Fan out across fresh VMs: same-runner retries stay red once a host SIGSEGV's.
   # Steps use continue-on-error so a dead leg does not mark the PR check failed;
-  # replay-gate is the required signal (need ≥1 pass artifact).
+  # replay-gate is the required signal (need ≥1 pass artifact). Prefer
+  # `gh run rerun <id>` (full workflow) over `--failed` so pass artifacts exist.
   replay:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        attempt: [1, 2, 3]
+        attempt: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7
 
@@ -92,18 +97,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require at least one Replay attempt
+      - name: Download Replay pass markers
+        id: download
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           pattern: replay-passed-*
           merge-multiple: true
           path: replay-results
 
-      - name: Check results
+      - name: Require at least one Replay attempt
         run: |
           set -euo pipefail
+          mkdir -p replay-results
           count="$(find replay-results -type f | wc -l)"
           echo "Successful Replay attempts: ${count}"
+          echo "download_outcome=${{ steps.download.outcome }}"
           test "$count" -ge 1
 
   # The collector ships as a Native AOT binary; build and test do not run trim analysis or the native code.

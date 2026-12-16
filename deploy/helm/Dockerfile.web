@@ -1,3 +1,4 @@
-FROM caddy:2.10-alpine
+# public.ecr.aws mirrors Docker Hub library images without Hub rate limits (CI helm smoke).
+FROM public.ecr.aws/docker/library/caddy:2.10-alpine
 COPY dist/ /srv/
 COPY Caddyfile /etc/caddy/Caddyfile
