@@ -5,6 +5,7 @@
 **Updated:** 2026-12-16 · **Stage 8** · Telemetry and load testing
 
 ## Сделано
+- **8.1.** Position sink rearms an expired flush deadline after a slow write so the next interval can fill instead of flushing on the first new message.
 - **8.1.** Stop-event grouped upserts send lock/delete/insert as one `NpgsqlBatch` per transaction so Timescale is not three round-trips per event under ×10.
 - **8.1.** Warm `vehicle_positions` inserts use `INSERT … SELECT FROM unnest` (≤512 rows) so Timescale gets one set-based write per chunk under ×10.
 - **8.1.** Stop-event sink drains up to 16 Kafka records per loop and upserts them in one store transaction (hot15h stop lag still ~57k / drain ~997 s without this).
@@ -37,7 +38,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. Remeasure ×10 after unnest positions + stop `NpgsqlBatch` (stop15h baseline: drain ~735 s, positions peak ~1.34M). Then flush-clock rearm if Worker still behind. Repeat Helsinki latency with synchronized clocks.
+1. Remeasure ×10 after unnest positions, stop `NpgsqlBatch` and flush-deadline rearm (stop15h baseline: drain ~735 s, positions peak ~1.34M). Repeat Helsinki latency with synchronized clocks.
 2. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост — параллельно, когда есть провайдер.
 
 ## Известные проблемы

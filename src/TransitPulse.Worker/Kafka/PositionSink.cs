@@ -123,11 +123,19 @@ internal sealed partial class PositionSink(
                     if (await TryFlushAsync(warmBuffer, hotBuffer, stopping))
                     {
                         flushBlocked = false;
-                        nextFlush = now + _sink.FlushInterval;
                         if (now >= nextCommit)
                         {
                             Commit(consumer, pending);
                             nextCommit = now + _kafka.CommitInterval;
+                        }
+
+                        // A slow flush or commit can consume the whole interval. Give the next
+                        // buffer time to fill instead of immediately flushing its first message.
+                        var completed = timeProvider.GetUtcNow();
+                        nextFlush = now + _sink.FlushInterval;
+                        if (nextFlush <= completed)
+                        {
+                            nextFlush = completed + _sink.FlushInterval;
                         }
                     }
                     else
