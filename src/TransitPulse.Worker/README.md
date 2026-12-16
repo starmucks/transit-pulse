@@ -14,7 +14,8 @@
   may repeat an event; the id is deterministic and the second write must not create a second row (ADR-0014).
 - **Thinned positions** (`PositionSink`, ADR-0015 / ADR-0018): hot Redis thinner (~250 ms event time) and warm Timescale
   thinner (10 s) share one consume loop; buffers flush about every 100 ms (**Redis then Postgres**); Kafka offsets still
-  commit on `Kafka:CommitInterval`. `ON CONFLICT DO NOTHING` on warm PK; GEO member overwrite on Redis.
+  commit on `Kafka:CommitInterval`. When a flush overruns the interval the next deadline is rearmed from completion
+  time so the buffer can refill. `ON CONFLICT DO NOTHING` on warm PK; GEO member overwrite on Redis.
 - **Commit offsets only after a successful write.** An automatic commit would lose an event that never reached storage.
 - **Latest map update per vehicle per Redis flush.** Within each flush the Worker keeps the last accepted update per
   feed and vehicle so the map sees current attributes and ETA without writing every thinned hot point. Earlier points
