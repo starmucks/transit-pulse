@@ -1443,6 +1443,25 @@ paused partitions hold an unconsumed backlog; treat pending count and
 checkpoint bytes as the success metrics. Worker positions lag fell. C2 remains
 open on the Worker write path.
 
+### Worker write path under ten times speed
+
+Same HSL hour and ×10 pacing as above. After stop-event Kafka batches landed,
+the Worker still trailed: ingest about 12.1k enriched positions/s versus about
+8.8k commits/s, so positions lag peaked near 1.34M (`stop15h`). Three write-path
+changes closed that gap: `INSERT … SELECT FROM unnest` for warm positions,
+one `NpgsqlBatch` per stop-event group, and flush-deadline rearm after slow
+writes.
+
+| Run | Drain | Peak positions lag | Peak stop lag | Peak Processor lag | Positions commit / arrive (60–300 s) |
+|---|---:|---:|---:|---:|---:|
+| `stop15h` (Kafka stop batches only) | 735 s | 1,337,198 | 51,364 | 150,015 | 8,770 / 12,104 /s |
+| `opt15h` (unnest + stop `NpgsqlBatch` + flush rearm) | 445 s | 157,388 | 26,278 | 108,522 | 11,845 / 11,988 /s |
+| `p15pace` (experimental Worker; Processor starved) | 538 s | 134,040 | 1,535 | 1,529,218 | 7,605 / 7,578 /s |
+
+`opt15h` keeps the Processor near the tip while the Worker matches arrival rate.
+Peak positions lag is in the same band as `p15pace` without starving enriched
+output. C2 charts and the synchronized-clock Helsinki latency remasure remain.
+
 ## Map and API load
 
 On 2026-12-13, k6 1.4.2 ran on the same Windows host as the four .NET 10
