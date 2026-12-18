@@ -36,12 +36,17 @@ public sealed class VehicleViewportReader(IConnectionMultiplexer connection) : I
         var heightM = Math.Max(1d, box.LatSpan * MetersPerDegreeLat);
 
         var geoKey = VehicleGeoStore.GeoKey(feedId);
+        // GEO members outlive expired hashes (ADR-0015). Cap GEO at `limit` first and the
+        // nearest N hits are often stale, so a zoomed-out viewport keeps only a downtown
+        // cluster. Route filter has the same starvation. Over-fetch, then trim live rows.
+        const int geoOverFetch = 20_000;
+        var geoCount = Math.Max(limit, geoOverFetch);
         var hits = await _database.GeoSearchAsync(
             geoKey,
             box.CenterLon,
             centerLat,
             new GeoSearchBox(height: heightM, width: widthM, unit: GeoUnit.Meters),
-            count: limit);
+            count: geoCount);
 
         if (hits.Length == 0)
         {

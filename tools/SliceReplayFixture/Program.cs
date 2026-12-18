@@ -2,21 +2,53 @@ using System.Globalization;
 using SliceReplayFixture;
 using TransitPulse.Ingestor.Archive;
 
-// Builds the committed Replay.Tests fixture: one HSL route for one archive hour + a matching GTFS zip slice.
+// Builds an HSL route archive hour + matching GTFS slice.
 // Usage:
-//   dotnet run --project tools/SliceReplayFixture -- <archiveRoot> <gtfsZip> <outputDir> [routeId...]
+//   dotnet run --project tools/SliceReplayFixture -- [options] [archiveRoot] [gtfsZip] [outputDir] [routeId...]
+// Options:
+//   --from <ISO-8601>   window start (default 2026-11-04T06:00:00Z, committed tram-9 fixture)
+//   --to   <ISO-8601>   window end (default start + 1 hour)
 // Defaults target the author's local full archive on D: and tram route 1009 (line 9).
 
-var archiveRoot = args.ElementAtOrDefault(0) ?? @"D:\TransitPulse\archive";
-var gtfsZip = args.ElementAtOrDefault(1) ?? @"D:\TransitPulse\gtfs\hsl\2026-11-03T1433Z.zip";
-var outputDir = args.ElementAtOrDefault(2)
+var positional = new List<string>();
+DateTimeOffset? fromArg = null;
+DateTimeOffset? toArg = null;
+for (var i = 0; i < args.Length; i++)
+{
+    if (args[i] is "--from" && i + 1 < args.Length)
+    {
+        fromArg = ParseUtc(args[++i]);
+        continue;
+    }
+
+    if (args[i] is "--to" && i + 1 < args.Length)
+    {
+        toArg = ParseUtc(args[++i]);
+        continue;
+    }
+
+    if (args[i].StartsWith("--", StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException($"Unknown option '{args[i]}'.");
+    }
+
+    positional.Add(args[i]);
+}
+
+var archiveRoot = positional.ElementAtOrDefault(0) ?? @"D:\TransitPulse\archive";
+var gtfsZip = positional.ElementAtOrDefault(1) ?? @"D:\TransitPulse\gtfs\hsl\2026-11-03T1433Z.zip";
+var outputDir = positional.ElementAtOrDefault(2)
     ?? Path.GetFullPath(Path.Combine("tests", "TransitPulse.Replay.Tests", "Fixtures", "hsl-tram-9-hour"));
-var routes = args.Length > 3
-    ? args[3..].ToHashSet(StringComparer.Ordinal)
+var routes = positional.Count > 3
+    ? positional.Skip(3).ToHashSet(StringComparer.Ordinal)
     : new HashSet<string>(StringComparer.Ordinal) { "1009" };
 
-var from = new DateTimeOffset(2026, 11, 4, 6, 0, 0, TimeSpan.Zero);
-var to = from.AddHours(1);
+var from = fromArg ?? new DateTimeOffset(2026, 11, 4, 6, 0, 0, TimeSpan.Zero);
+var to = toArg ?? from.AddHours(1);
+if (to <= from)
+{
+    throw new InvalidOperationException($"--to ({to:o}) must be after --from ({from:o}).");
+}
 
 Console.WriteLine($"Archive: {archiveRoot}");
 Console.WriteLine($"GTFS:    {gtfsZip}");
@@ -63,11 +95,15 @@ if (kept == 0)
 }
 
 // Processor loads today ± 1 in the feed time zone; keep those three service days only.
-var serviceDays = new DateOnly[] { new(2026, 11, 3), new(2026, 11, 4), new(2026, 11, 5) };
+var mid = DateOnly.FromDateTime(from.UtcDateTime);
+var serviceDays = new DateOnly[] { mid.AddDays(-1), mid, mid.AddDays(1) };
 var gtfsOut = Path.Combine(outputDir, "gtfs");
 GtfsSlicer.Slice(gtfsZip, gtfsOut, routes, serviceDays);
 Console.WriteLine($"GTFS slice → {gtfsOut}");
 Console.WriteLine("Done.");
+
+static DateTimeOffset ParseUtc(string value) =>
+    DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
 
 // HFP topic route id is segment 9: /hfp/v2/journey/ongoing/vp/{mode}/{op}/{veh}/{route}/…
 static bool TopicRoute(string? topic, out string route)

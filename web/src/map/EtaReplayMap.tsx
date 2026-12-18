@@ -1,29 +1,42 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import Map, { Marker, NavigationControl } from 'react-map-gl/maplibre'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import { LanguageSwitcher } from '../i18n/LanguageSwitcher'
+import { useLocale } from '../i18n/LocaleContext'
+import { localeTag } from '../i18n/messages'
 import { cityByFeedId, MAP_STYLE_URL } from './cities'
 import replay from './helsinkiEtaReplay.json'
 
-const clock = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Helsinki',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-})
-const replayDate = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Helsinki',
-  dateStyle: 'medium',
-}).format(replay.decisionAt)
-const forecasts = [
-  { label: 'Transit Pulse', time: replay.modelArrival, detail: replay.modelVersion },
-  { label: 'Schedule + delay', time: replay.scheduleAndDelayArrival },
-  { label: 'HSL Trip Updates', time: replay.officialArrival, detail: `Received ${clock.format(replay.officialReceivedAt)}` },
-]
-
 /** Shows the recorded next-stop forecasts for one archived vehicle. */
 export function EtaReplayMap() {
+  const { locale, t } = useLocale()
   const [selected, setSelected] = useState(false)
   const [arrived, setArrived] = useState(false)
+  const clock = useMemo(
+    () => new Intl.DateTimeFormat(localeTag(locale), {
+      timeZone: 'Europe/Helsinki',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }),
+    [locale],
+  )
+  const replayDate = useMemo(
+    () => new Intl.DateTimeFormat(localeTag(locale), {
+      timeZone: 'Europe/Helsinki',
+      dateStyle: 'medium',
+    }).format(replay.decisionAt),
+    [locale],
+  )
+  const forecasts = [
+    { label: 'Transit Pulse', time: replay.modelArrival, detail: replay.modelVersion },
+    { label: t('vehicle.scheduleDelay'), time: replay.scheduleAndDelayArrival },
+    {
+      label: 'HSL Trip Updates',
+      time: replay.officialArrival,
+      detail: `${t('stop.calculated')}${clock.format(replay.officialReceivedAt)}`,
+    },
+  ]
   const replayTime = arrived ? replay.observedAt : replay.decisionAt
   const location = arrived ? replay.stop : replay.position
 
@@ -47,7 +60,7 @@ export function EtaReplayMap() {
           <button
             type="button"
             className="replay-vehicle"
-            aria-label={`Show route ${replay.route} vehicle forecast`}
+            aria-label={t('eta.select')}
             aria-pressed={selected}
             onClick={() => setSelected(true)}
           >
@@ -57,26 +70,31 @@ export function EtaReplayMap() {
       </Map>
 
       <header className="map-chrome">
-        <h1 className="brand">ETA replay</h1>
-        <p className="tagline">Helsinki · {replayDate}</p>
-        <p className="tagline" aria-live="polite">{clock.format(replayTime)} Helsinki time</p>
+        <h1 className="brand">{t('eta.title')}</h1>
+        <p className="tagline">{t('city.hsl')} · {replayDate}</p>
+        <p className="tagline" aria-live="polite">{clock.format(replayTime)}</p>
         <div className="city-switcher">
-          <a className="city-switcher-btn" href="?">Live map</a>
+          <a className="city-switcher-btn" href="?">{t('eta.back')}</a>
           <button className="city-switcher-btn" type="button" onClick={() => setSelected(true)}>
-            Route {replay.route}
+            {t('vehicle.route', { id: replay.route })}
           </button>
+          <LanguageSwitcher />
         </div>
       </header>
 
       {selected && (
-        <aside className="side-panel" aria-label="Vehicle forecast">
+        <aside className="side-panel" aria-label={t('eta.title')}>
           <header className="side-panel-header">
             <div>
-              <p className="side-panel-kicker">Route {replay.route} · vehicle {replay.vehicleId}</p>
+              <p className="side-panel-kicker">
+                {t('vehicle.route', { id: replay.route })} · {t('vehicle.kicker', { id: replay.vehicleId })}
+              </p>
               <h2 className="side-panel-title">{replay.stop.name}</h2>
-              <p className="side-panel-meta">Next stop · forecast at {clock.format(replay.decisionAt)}</p>
+              <p className="side-panel-meta">
+                {t('vehicle.nextStop')} · {clock.format(replay.decisionAt)}
+              </p>
             </div>
-            <button type="button" className="side-panel-close" aria-label="Close forecast"
+            <button type="button" className="side-panel-close" aria-label={t('panel.close')}
               onClick={() => setSelected(false)}>×</button>
           </header>
           <dl className="event-list">
@@ -85,22 +103,27 @@ export function EtaReplayMap() {
                 <dt>{label}{detail && <span className="side-panel-meta"> · {detail}</span>}</dt>
                 <dd className="forecast-time">
                   {clock.format(time)}
-                  {arrived && <span> · {Math.round(Math.abs(time - replay.observedAt) / 1000)} s absolute error</span>}
+                  {arrived && (
+                    <span>
+                      {' '}
+                      · {Math.round(Math.abs(time - replay.observedAt) / 1000)} {t('delay.sec')}
+                    </span>
+                  )}
                 </dd>
               </div>
             ))}
             {arrived && (
               <div className="event-row" role="status">
-                <dt>Observed arrival · Transit Pulse Processor</dt>
+                <dt>{t('stop.observed')} · Transit Pulse Processor</dt>
                 <dd className="forecast-time">{clock.format(replay.observedAt)}</dd>
               </div>
             )}
           </dl>
           <button className="city-switcher-btn" type="button" onClick={() => setArrived(!arrived)}>
-            {arrived ? 'Back to forecast' : 'Advance to observed arrival'}
+            {arrived ? t('eta.back') : t('eta.advance')}
           </button>
           <a className="city-switcher-btn" href="https://github.com/starmucks/transit-pulse/blob/v0.6/docs/stages/stage-6.md#published-helsinki-holdout-results">
-            Held-out evaluation
+            {t('eta.holdout')}
           </a>
         </aside>
       )}

@@ -7,9 +7,9 @@ namespace TransitPulse.Api.Map;
 public sealed class VehicleMapHub(MapSubscriptionRegistry registry, MapDeltaMetrics metrics) : Hub
 {
     /// <summary>
-    /// Replaces the connection's subscription. Requires <paramref name="feedId"/> and a bbox and/or
-    /// <paramref name="routeId"/>. Returns the subscription generation clients must match on
-    /// <c>vehicleDelta</c> frames.
+    /// Replaces the connection's subscription. Requires <paramref name="feedId"/>. A bbox and/or
+    /// <paramref name="routeId"/> selects the viewport; omitting both uses the feed covering box.
+    /// Returns the subscription generation clients must match on <c>vehicleDelta</c> frames.
     /// </summary>
     public long Subscribe(string feedId, double? west, double? south, double? east, double? north, string? routeId)
     {

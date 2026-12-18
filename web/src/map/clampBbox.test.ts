@@ -20,4 +20,11 @@ describe('clampBbox', () => {
     expect((clamped.west + clamped.east) / 2).toBeCloseTo(25.0, 10)
     expect((clamped.south + clamped.north) / 2).toBeCloseTo(60.25, 10)
   })
+
+  it('centres the clamp on the map centre rather than the bounds midpoint', () => {
+    const box = { west: 3.85, south: 53.72, east: 46.03, north: 65.56 }
+    const clamped = clampBbox(box, MAX_SPAN_DEGREES, { longitude: 24.94, latitude: 60.17 })
+    expect((clamped.west + clamped.east) / 2).toBeCloseTo(24.94, 10)
+    expect((clamped.south + clamped.north) / 2).toBeCloseTo(60.17, 10)
+  })
 })

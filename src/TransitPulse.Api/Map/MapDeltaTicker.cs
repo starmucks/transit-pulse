@@ -7,6 +7,7 @@ namespace TransitPulse.Api.Map;
 public sealed partial class MapDeltaTicker(
     MapSubscriptionRegistry registry,
     IVehicleViewportReader viewport,
+    GtfsCatalogueCache catalogue,
     IHubContext<VehicleMapHub> hub,
     MapDeltaMetrics metrics,
     TimeProvider time,
@@ -41,9 +42,18 @@ public sealed partial class MapDeltaTicker(
                 stoppingToken.ThrowIfCancellationRequested();
                 try
                 {
-                    current ??= await viewport.ListInBoxAsync(
-                        group.Key.FeedId, group.Key.Box, group.Key.RouteId,
-                        MapViewportLimits.MaxVehiclesPerFrame, stoppingToken);
+                    if (current is null)
+                    {
+                        var listed = MapVehicleFilter.WithoutOmitted(
+                            await viewport.ListInBoxAsync(
+                                group.Key.FeedId, group.Key.Box, group.Key.RouteId,
+                                MapViewportLimits.MaxVehiclesForCitySnapshot, stoppingToken),
+                            await catalogue.GetRoutesAsync(group.Key.FeedId, stoppingToken));
+                        current = listed.Count <= MapViewportLimits.MaxVehiclesPerFrame
+                            ? listed
+                            : listed.Take(MapViewportLimits.MaxVehiclesPerFrame).ToArray();
+                    }
+
                     await PublishAsync(subscription, lastSent, generation, current, stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

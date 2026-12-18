@@ -1,4 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
+import { LanguageSwitcher } from './i18n/LanguageSwitcher'
+import { useLocale } from './i18n/LocaleContext'
+import { localeTag } from './i18n/messages'
 import './status.css'
 
 type MapActivity = {
@@ -33,56 +36,82 @@ function bounded(signal: AbortSignal) {
 }
 
 export function StatusPage() {
+  const { locale, t } = useLocale()
   const health = useQuery({
     ...polling, queryKey: ['health'], queryFn: ({ signal }) => healthCheck(bounded(signal)),
   })
   const activity = useQuery({
     ...polling, queryKey: ['map-activity'], queryFn: ({ signal }) => activityCheck(bounded(signal)),
   })
-  const state = health.isError ? 'Unavailable' : health.data ?? 'Checking…'
+  const raw = health.isError ? null : health.data
+  const state = health.isError
+    ? t('status.unavailable')
+    : raw === 'Healthy' ? t('status.healthy')
+      : raw === 'Degraded' ? t('status.degraded')
+        : raw === 'Unhealthy' ? t('status.unhealthy')
+          : t('status.checking')
   const data = activity.isError ? undefined : activity.data
   const samples = data?.changesPerSecond ?? []
   const peak = Math.max(0, ...samples)
   const total = samples.reduce((sum, n) => sum + n, 0)
   const last = activity.dataUpdatedAt
-  const note = activity.isError ? 'Map activity unavailable. Retrying…'
-    : !samples.length ? 'Waiting for samples…'
-    : !data?.subscriptions ? 'No active map subscriptions.'
-    : !total ? 'No vehicle changes in this window.' : null
+  const note = activity.isError ? t('status.note.unavailable')
+    : !samples.length ? t('status.note.waiting')
+    : !data?.subscriptions ? t('status.note.noSubs')
+    : !total ? t('status.note.quiet') : null
 
   return (
     <main className="service-page">
       <div className="service-body">
-        <header><span className="brand">Transit Pulse</span><a href="/">← Back to map</a></header>
-        <h1>Service status</h1>
-        <section className="service-check" aria-label="API health">
-          <div><strong>Map API</strong><p>Checks API access to the database and cache.</p></div>
-          <strong role="status" data-state={state}>{state}</strong>
+        <header>
+          <span className="brand">Transit Pulse</span>
+          <LanguageSwitcher />
+          <a href="/">{t('status.back')}</a>
+        </header>
+        <h1>{t('status.title')}</h1>
+        <section className="service-check" aria-label={t('status.apiHealth')}>
+          <div><strong>{t('status.apiHealth')}</strong><p>{t('status.apiBlurb')}</p></div>
+          <strong role="status" data-state={raw ?? state}>{state}</strong>
         </section>
-        <section className="service-activity" aria-label="Map activity">
+        <section className="service-activity" aria-label={t('status.activity')}>
           <div className="service-heading">
-            <h2>Map activity</h2>
-            <span>{samples.length ? `Last ${samples.length} s` : 'No samples'}</span>
+            <h2>{t('status.activity')}</h2>
+            <span>{samples.length ? t('status.lastSeconds', { n: samples.length }) : t('status.noSamples')}</span>
           </div>
           <dl>
-            <div><dt>Subscriptions now</dt><dd>{data?.subscriptions ?? '—'}</dd></div>
-            <div><dt>Vehicle changes</dt><dd>{samples.length ? total.toLocaleString('en-US') : '—'}</dd></div>
-            <div><dt>Update errors</dt><dd className={data?.tickErrors ? 'warning' : ''}>{samples.length ? data?.tickErrors : '—'}</dd></div>
+            <div><dt>{t('status.subscriptions')}</dt><dd>{data?.subscriptions ?? '—'}</dd></div>
+            <div>
+              <dt>{t('status.vehicleChanges')}</dt>
+              <dd>{samples.length ? total.toLocaleString(localeTag(locale)) : '—'}</dd>
+            </div>
+            <div>
+              <dt>{t('status.updateErrors')}</dt>
+              <dd className={data?.tickErrors ? 'warning' : ''}>{samples.length ? data?.tickErrors : '—'}</dd>
+            </div>
           </dl>
           <div className="service-heading">
-            <strong>Changes per second</strong>
-            <span>{samples.length ? `Peak ${peak.toLocaleString('en-US')}/s` : ''}</span>
+            <strong>{t('status.changesPerSecond')}</strong>
+            <span>
+              {samples.length
+                ? t('status.peak', { n: peak.toLocaleString(localeTag(locale)) })
+                : ''}
+            </span>
           </div>
           <div className="service-bars" aria-hidden="true">
             {samples.map((n, i) => <i key={i} style={{ height: `${100 * n / (peak || 1)}%` }} />)}
           </div>
-          <div className="service-heading"><span>{samples.length ? `−${samples.length} s` : ''}</span><span>Now</span></div>
+          <div className="service-heading">
+            <span>{samples.length ? `−${samples.length} s` : ''}</span>
+            <span>{t('status.now')}</span>
+          </div>
           {note && <p role="status" className={activity.isError ? 'warning' : undefined}>{note}</p>}
-          <p>Counts additions, updates and removals across map subscriptions on this server.
-            A vehicle can appear in more than one view.</p>
+          <p>{t('status.activityBlurb')}</p>
         </section>
-        <footer>Refreshes every 5 seconds while visible.
-          {last > 0 && ` Last map sample at ${new Date(last).toLocaleTimeString()}.`}
+        <footer>
+          {t('status.footer')}
+          {last > 0 && t('status.lastSample', {
+            time: new Date(last).toLocaleTimeString(localeTag(locale)),
+          })}
         </footer>
       </div>
     </main>

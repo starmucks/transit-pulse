@@ -61,13 +61,22 @@ builder.AddContainer("redpanda-console", "redpandadata/console", "v3.12.0")
     .WithLifetime(ContainerLifetime.Persistent)
     .WaitFor(redpanda);
 
-// The process runs from its project folder; point the archive at the git-ignored /data/ at the repository root instead.
-// Full mode: positions are also normalized and published to Redpanda (the collector server runs in archive mode).
+// Dual mode: UI can switch live feeds ↔ archive replay via Redis (Demo source endpoints on the API).
+var archiveRoot = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", "..", "data", "archive"));
 builder.AddProject<Projects.TransitPulse_Ingestor>("ingestor")
-    .WithEnvironment("Archive__RootDirectory", Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", "..", "data", "archive")))
-    .WithEnvironment("Ingestor__Mode", "full")
+    .WithReference(redis)
+    .WithEnvironment("Archive__RootDirectory", archiveRoot)
+    .WithEnvironment("Ingestor__Mode", "dual")
+    .WithEnvironment("Demo__InitialSource", "live")
+    .WithEnvironment("Replay__From", "2026-11-04T14:00:00Z")
+    .WithEnvironment("Replay__To", "2026-11-04T15:00:00Z")
+    .WithEnvironment("Replay__Feeds__0", "hsl")
+    .WithEnvironment("Replay__Feeds__1", "entur-sky-vm")
+    .WithEnvironment("Replay__Feeds__2", "mbta-vp")
+    .WithEnvironment("Replay__Speed", "10")
     .WithEnvironment("Kafka__BootstrapServers", kafkaHost)
-    .WaitFor(redpanda);
+    .WaitFor(redpanda)
+    .WaitFor(redis);
 
 builder.AddProject<Projects.TransitPulse_Processor>("processor")
     .WithReference(database)
@@ -114,6 +123,7 @@ builder.AddProject<Projects.TransitPulse_Worker>("worker")
 var api = builder.AddProject<Projects.TransitPulse_Api>("api")
     .WithReference(database)
     .WithReference(redis)
+    .WithEnvironment("Demo__SourceSwitchEnabled", "true")
     .WithHttpHealthCheck("/health")
     .WaitFor(database)
     .WaitFor(redis);

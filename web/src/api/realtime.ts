@@ -1,5 +1,11 @@
 import { ApiNotFoundError, fetchJson } from './fetchJson'
-import type { FeedPunctualityDto, IncidentDto, RoutePunctualityDto, StopEventDto } from './types'
+import type {
+  FeedPunctualityDto,
+  FeedSnapshotDto,
+  IncidentDto,
+  RoutePunctualityDto,
+  StopEventDto,
+} from './types'
 import { DEFAULT_FEED_ID } from '../map/cities'
 
 const DEFAULT_FEED = DEFAULT_FEED_ID
@@ -47,16 +53,38 @@ export async function fetchVehicleEta(feedId: string, vehicleId: string, signal?
   }
 }
 
-/** Recent observed stop events (default lookback is enforced by the API). */
+/** Recent observed stop events (default lookback is enforced by the API unless `since` is set). */
 export function fetchStopEvents(
   stopId: string,
   feedId = DEFAULT_FEED,
   signal?: AbortSignal,
+  since?: string,
 ): Promise<StopEventDto[]> {
+  const params = since ? `?since=${encodeURIComponent(since)}` : ''
   return fetchJson(
-    `/api/v1/feeds/${encodeURIComponent(feedId)}/stops/${encodeURIComponent(stopId)}/events`,
+    `/api/v1/feeds/${encodeURIComponent(feedId)}/stops/${encodeURIComponent(stopId)}/events${params}`,
     signal,
   )
+}
+
+/** Live vehicles on one route across the city covering box (not just the current viewport). */
+export function fetchRouteLiveVehicles(
+  routeId: string,
+  feedId = DEFAULT_FEED,
+  signal?: AbortSignal,
+): Promise<{ count: number }> {
+  return fetchJson(
+    `/api/v1/feeds/${encodeURIComponent(feedId)}/routes/${encodeURIComponent(routeId)}/vehicles`,
+    signal,
+  )
+}
+
+/** City-scale live snapshot for the unselected map panel. */
+export function fetchFeedSnapshot(
+  feedId = DEFAULT_FEED,
+  signal?: AbortSignal,
+): Promise<FeedSnapshotDto> {
+  return fetchJson(`/api/v1/feeds/${encodeURIComponent(feedId)}/snapshot`, signal)
 }
 
 /** One UTC day of route punctuality (default: today UTC). */

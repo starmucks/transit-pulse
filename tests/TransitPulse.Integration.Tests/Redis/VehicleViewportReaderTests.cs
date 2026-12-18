@@ -91,6 +91,53 @@ public sealed class VehicleViewportReaderTests(RedisFixture redis) : IClassFixtu
         Assert.Equal(["tram"], vehicles.Select(v => v.VehicleId));
     }
 
+    [Fact]
+    public async Task List_is_not_starved_by_nearer_geo_members_without_hashes()
+    {
+        // GEOSEARCH COUNT used to equal `limit`, so stale members nearest the centre hid live vehicles.
+        const string feed = "hsl-stale-starvation";
+        var writer = new VehicleGeoStore(_connection!, TimeSpan.FromSeconds(120));
+        var at = new DateTimeOffset(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
+        await writer.UpsertManyAsync(
+            [Enriched(feed, "live-edge", 24.99, 60.17, "1009", at)],
+            Ct);
+
+        var db = _connection!.GetDatabase();
+        var geoKey = VehicleGeoStore.GeoKey(feed);
+        for (var i = 0; i < 8; i++)
+        {
+            await db.GeoAddAsync(geoKey, 24.940 + i * 0.0001, 60.170, $"ghost-{i}");
+        }
+
+        var reader = new VehicleViewportReader(_connection);
+        var box = new GeoBoundingBox(24.9, 60.15, 25.0, 60.2);
+        var vehicles = await reader.ListInBoxAsync(feed, box, routeId: null, limit: 5, Ct);
+
+        Assert.Equal(["live-edge"], vehicles.Select(v => v.VehicleId));
+    }
+
+    [Fact]
+    public async Task List_by_route_is_not_starved_by_nearer_vehicles_on_other_routes()
+    {
+        // GEOSEARCH returns by distance from the box centre. A low pre-filter COUNT would
+        // keep only the nearby buses and drop the farther tram before route matching.
+        const string feed = "hsl-route-starvation";
+        var writer = new VehicleGeoStore(_connection!, TimeSpan.FromSeconds(120));
+        var at = new DateTimeOffset(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
+        var others = Enumerable.Range(0, 8)
+            .Select(i => Enriched(feed, $"bus-{i}", 24.940 + i * 0.0001, 60.170, "2015", at))
+            .Append(Enriched(feed, "tram", 24.96, 60.17, "1009", at))
+            .ToArray();
+        await writer.UpsertManyAsync(others, Ct);
+
+        var reader = new VehicleViewportReader(_connection!);
+        var box = new GeoBoundingBox(24.9, 60.15, 25.0, 60.2);
+
+        var vehicles = await reader.ListInBoxAsync(feed, box, routeId: "1009", limit: 5, Ct);
+
+        Assert.Equal(["tram"], vehicles.Select(v => v.VehicleId));
+    }
+
     private static EnrichedPosition Enriched(
         string feedId, string vehicleId, double lon, double lat, string routeId, DateTimeOffset at) =>
         new(

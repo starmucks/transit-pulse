@@ -1,9 +1,11 @@
 using System.Diagnostics.Metrics;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using TransitPulse.Api.Map;
+using TransitPulse.Infrastructure.Gtfs;
 using TransitPulse.Infrastructure.Redis;
 
 namespace TransitPulse.Api.Tests;
@@ -130,6 +132,32 @@ public sealed class MapDeltaTickerTests
         Assert.Contains("v1", registry.GetLastSent("c1").Keys);
     }
 
+    [Fact]
+    public async Task Tick_omits_ferry_and_rail_vehicles_when_the_catalogue_marks_the_route()
+    {
+        var registry = new MapSubscriptionRegistry();
+        registry.Set(new MapSubscription("c1", "hsl", _boxA, null));
+        var hub = new RecordingHubContext();
+        var ticker = CreateTicker(
+            registry,
+            hub,
+            new FixedViewport(
+            [
+                Vehicle("bus", 24.95, 60.15) with { RouteId = "550" },
+                Vehicle("ferry", 24.96, 60.16) with { RouteId = "ferry-1" },
+                Vehicle("train", 24.97, 60.17) with { RouteId = "HSL:3001" },
+            ]),
+            [
+                new GtfsRoute("550", "55", "Bus 55", 3),
+                new GtfsRoute("ferry-1", "F1", "Ferry", 4),
+                new GtfsRoute("HSL:3001", "A", "Train A", 109),
+            ]);
+
+        await ticker.TickAsync(TestContext.Current.CancellationToken);
+        var delta = Assert.IsType<MapVehicleDelta>(Assert.Single(hub.Sent).Arg);
+        Assert.Equal(["bus"], delta.Added.Select(v => v.VehicleId));
+    }
+
     private static MapDeltaTicker CreateTicker(
         MapSubscriptionRegistry registry,
         RecordingHubContext hub,
@@ -139,17 +167,47 @@ public sealed class MapDeltaTickerTests
     private static MapDeltaTicker CreateTicker(
         MapSubscriptionRegistry registry,
         RecordingHubContext hub,
-        FixedViewport viewport) =>
+        FixedViewport viewport,
+        IReadOnlyList<GtfsRoute>? routes = null) =>
         new(
             registry,
             viewport,
+            CreateCatalogue(routes),
             hub,
             new MapDeltaMetrics(_metricsServices.GetRequiredService<IMeterFactory>(), TimeProvider.System),
             new FakeTimeProvider(_at),
             NullLogger<MapDeltaTicker>.Instance);
 
+    private static GtfsCatalogueCache CreateCatalogue(IReadOnlyList<GtfsRoute>? routes)
+    {
+        var reader = new FakeCatalogueReader { ActiveId = routes is null ? null : 1, Routes = routes ?? [] };
+        var services = new ServiceCollection();
+        services.AddHybridCache();
+        var hybrid = services.BuildServiceProvider().GetRequiredService<HybridCache>();
+        return new GtfsCatalogueCache(reader, hybrid);
+    }
+
     private static MapVehicle Vehicle(string id, double lon, double lat) =>
         new(id, lon, lat, Bearing: null, RouteId: "1009", TripId: null, DelaySec: null, ObservedAt: _at);
+
+    private sealed class FakeCatalogueReader : IGtfsCatalogueReader
+    {
+        public int? ActiveId { get; init; }
+        public IReadOnlyList<GtfsRoute> Routes { get; init; } = [];
+
+        public Task<int?> ActiveSnapshotAsync(string feedId, CancellationToken cancellationToken) =>
+            Task.FromResult(ActiveId);
+
+        public Task<IReadOnlyList<GtfsRoute>?> ListRoutesAsync(int snapshotId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<GtfsRoute>?>(Routes.ToArray());
+
+        public Task<IReadOnlyList<GtfsStop>?> ListStopsAsync(int snapshotId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<GtfsStop>?>(Array.Empty<GtfsStop>());
+
+        public Task<RouteShapesResult?> ListRouteShapesAsync(
+            int snapshotId, string routeId, CancellationToken cancellationToken) =>
+            Task.FromResult<RouteShapesResult?>(new RouteShapesResult(false, []));
+    }
 
     private sealed class FixedViewport(IReadOnlyList<MapVehicle> vehicles) : IVehicleViewportReader
     {

@@ -7,7 +7,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { applyDelta } from './applyDelta'
 import { DEFAULT_FEED_ID } from './cities'
-import { clampBbox } from './clampBbox'
+import { viewportExceedsMaxSpan } from './clampBbox'
 import type { ConnectionStatus, GeoBoundingBox, MapVehicle, MapVehicleDelta } from './types'
 
 const HUB_PATH = '/hubs/vehicles'
@@ -15,13 +15,18 @@ const SUBSCRIBE_DEBOUNCE_MS = 280
 
 type UseVehicleHubOptions = {
   feedId?: string
-  /** Latest map viewport; used when not filtering by route. */
+  /** Latest map viewport for Subscribe. */
   viewport: GeoBoundingBox | null
-  /** When set, Subscribe filters to this route (city covering box on the server). */
-  routeId?: string | null
   enabled?: boolean
   /** Called for deltas that pass the generation filter (stage 3.8 latency bench). */
   onAcceptedDelta?: (delta: MapVehicleDelta) => void
+}
+
+type HubSyncClock = {
+  /** Server `sentAt` from the last accepted delta (ms UTC). */
+  sentAtMs: number
+  /** Local `Date.now()` when that delta was applied. */
+  receivedAtMs: number
 }
 
 type UseVehicleHubResult = {
@@ -31,21 +36,22 @@ type UseVehicleHubResult = {
   subscribing: boolean
   error: string | null
   vehicleCount: number
+  /** Last map-delta server stamp; used for chrome server/data clocks. */
+  sync: HubSyncClock | null
 }
 
 type SubscribeEpoch = { current: number }
 
 /**
- * Maintains one SignalR connection to /hubs/vehicles, re-subscribes on viewport,
- * feed or route filter change and after reconnect, and folds vehicleDelta frames
- * into a local map. Frames whose generation does not match the last Subscribe
- * result are ignored. Pan/zoom does not re-subscribe while a route filter is
- * active. City switches keep the hub connection and only re-invoke Subscribe.
+ * Maintains one SignalR connection to /hubs/vehicles, re-subscribes on viewport
+ * or feed change and after reconnect, and folds vehicleDelta frames into a local
+ * map. Frames whose generation does not match the last Subscribe result are
+ * ignored. Route highlighting is a client-side filter over this viewport map
+ * (covering-box Subscribe starved route matches and cleared the map).
  */
 export function useVehicleHub({
   feedId = DEFAULT_FEED_ID,
   viewport,
-  routeId = null,
   enabled = true,
   onAcceptedDelta,
 }: UseVehicleHubOptions): UseVehicleHubResult {
@@ -53,11 +59,10 @@ export function useVehicleHub({
   const [status, setStatus] = useState<ConnectionStatus>('disconnected')
   const [subscribing, setSubscribing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [sync, setSync] = useState<HubSyncClock | null>(null)
   const connectionRef = useRef<HubConnection | null>(null)
   const viewportRef = useRef(viewport)
   viewportRef.current = viewport
-  const routeIdRef = useRef(routeId)
-  routeIdRef.current = routeId
   const onAcceptedDeltaRef = useRef(onAcceptedDelta)
   onAcceptedDeltaRef.current = onAcceptedDelta
   const feedIdRef = useRef(feedId)
@@ -87,6 +92,12 @@ export function useVehicleHub({
         return
       }
       onAcceptedDeltaRef.current?.(delta)
+      if (delta.sentAt) {
+        const sentAtMs = Date.parse(delta.sentAt)
+        if (Number.isFinite(sentAtMs)) {
+          setSync({ sentAtMs, receivedAtMs: Date.now() })
+        }
+      }
       setVehicles((prev) => applyDelta(prev, delta))
     })
 
@@ -104,7 +115,6 @@ export function useVehicleHub({
         connection,
         feedIdRef.current,
         viewportRef.current,
-        routeIdRef.current,
         setError,
         setSubscribing,
         acceptedGenerationRef,
@@ -133,7 +143,6 @@ export function useVehicleHub({
           connection,
           feedIdRef.current,
           viewportRef.current,
-          routeIdRef.current,
           setError,
           setSubscribing,
           acceptedGenerationRef,
@@ -166,9 +175,14 @@ export function useVehicleHub({
     }
   }, [enabled])
 
-  // City mode: follow the viewport. Skip while a route filter owns the subscription.
+  // Drop the previous city's sync stamp so chrome clocks do not linger across feeds.
   useEffect(() => {
-    if (!enabled || routeId || !viewport) {
+    setSync(null)
+  }, [feedId])
+
+  // Follow the viewport; city switches keep the hub connection and only re-invoke Subscribe.
+  useEffect(() => {
+    if (!enabled || !viewport) {
       return
     }
 
@@ -183,7 +197,6 @@ export function useVehicleHub({
         connection,
         feedId,
         viewport,
-        null,
         setError,
         setSubscribing,
         acceptedGenerationRef,
@@ -192,35 +205,7 @@ export function useVehicleHub({
     }, SUBSCRIBE_DEBOUNCE_MS)
 
     return () => window.clearTimeout(handle)
-  }, [enabled, feedId, viewport, routeId])
-
-  // Route mode: city covering box on the server; ignore pan/zoom.
-  useEffect(() => {
-    if (!enabled || !routeId) {
-      return
-    }
-
-    const connection = connectionRef.current
-    if (!connection || connection.state !== HubConnectionState.Connected) {
-      return
-    }
-
-    const handle = window.setTimeout(() => {
-      setVehicles(new Map())
-      void subscribeCurrent(
-        connection,
-        feedId,
-        null,
-        routeId,
-        setError,
-        setSubscribing,
-        acceptedGenerationRef,
-        subscribeEpochRef,
-      )
-    }, SUBSCRIBE_DEBOUNCE_MS)
-
-    return () => window.clearTimeout(handle)
-  }, [enabled, feedId, routeId])
+  }, [enabled, feedId, viewport])
 
   return {
     vehicles,
@@ -228,6 +213,7 @@ export function useVehicleHub({
     subscribing,
     error,
     vehicleCount: vehicles.size,
+    sync,
   }
 }
 
@@ -235,15 +221,12 @@ async function subscribeCurrent(
   connection: HubConnection,
   feedId: string,
   viewport: GeoBoundingBox | null,
-  routeId: string | null | undefined,
   setError: (message: string | null) => void,
   setSubscribing: (value: boolean) => void,
   acceptedGenerationRef: { current: number | null },
   subscribeEpochRef: SubscribeEpoch,
 ): Promise<void> {
-  const filteredRoute = routeId?.trim() ? routeId.trim() : null
-
-  if (!filteredRoute && !viewport) {
+  if (!viewport) {
     return
   }
 
@@ -251,29 +234,17 @@ async function subscribeCurrent(
   acceptedGenerationRef.current = null
   setSubscribing(true)
   try {
-    let generation: number
-    if (filteredRoute) {
-      generation = await connection.invoke<number>(
-        'Subscribe',
-        feedId,
-        null,
-        null,
-        null,
-        null,
-        filteredRoute,
-      )
-    } else {
-      const box = clampBbox(viewport!)
-      generation = await connection.invoke<number>(
-        'Subscribe',
-        feedId,
-        box.west,
-        box.south,
-        box.east,
-        box.north,
-        null,
-      )
-    }
+    // Wide zooms exceed the 0.5° bbox guard; omit the box so the hub uses the city covering box.
+    const cityWide = viewportExceedsMaxSpan(viewport)
+    const generation = await connection.invoke<number>(
+      'Subscribe',
+      feedId,
+      cityWide ? null : viewport.west,
+      cityWide ? null : viewport.south,
+      cityWide ? null : viewport.east,
+      cityWide ? null : viewport.north,
+      null,
+    )
 
     if (epoch !== subscribeEpochRef.current) {
       return

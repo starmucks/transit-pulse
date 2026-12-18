@@ -26,6 +26,12 @@ public sealed class VehicleTrack
     /// <summary>A shorter move is never a jump: over a fraction of a second, GPS noise alone looks impossibly fast.</summary>
     public const double MinJumpMetres = 200;
 
+    /// <summary>
+    /// A step this far backward in observation time resets the track. Demo Live↔Replay (and a restarted archive hour)
+    /// re-sends the same vehicles from the window start; without a reset every point would stay <see cref="PositionCheck.OutOfOrder"/>.
+    /// </summary>
+    public static readonly TimeSpan RewindReset = TimeSpan.FromMinutes(2);
+
     private DateTimeOffset _lastObservedAt;
     private Fix? _place;
     private Fix? _setAside;
@@ -82,6 +88,15 @@ public sealed class VehicleTrack
         // Also keeps every time difference below positive: a place's time is never later than the last position's.
         if (next.At <= _lastObservedAt)
         {
+            // Large rewind: treat as a new run (archive replay restart), not a late duplicate.
+            if (_lastObservedAt - next.At >= RewindReset)
+            {
+                _place = next;
+                _lastObservedAt = next.At;
+                _setAside = null;
+                return PositionCheck.Accepted;
+            }
+
             return PositionCheck.OutOfOrder;
         }
 

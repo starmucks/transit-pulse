@@ -72,6 +72,7 @@ The AppHost also runs the Ingestor in `full` mode (archives to `data/archive/`, 
 | `archive` (default) | Collects all feeds into the raw archive; no Kafka. This is how the collector server runs. |
 | `full` | Archive plus normalization and publishing to `positions.raw`. |
 | `replay` | Reads `Replay:From` … `Replay:To` from the archive and publishes positions at `Replay:Speed` (0 = as fast as possible, or 1–50); optional `Replay:Feeds` limits the feeds. |
+| `dual` | Aspire/demo only: live feeds and replay in one process; Redis + `/api/v1/demo/source` switch which set runs. |
 
 Archive tools (run the Ingestor with these arguments; dates are UTC days, the second one exclusive):
 

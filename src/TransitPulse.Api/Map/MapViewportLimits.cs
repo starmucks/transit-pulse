@@ -12,6 +12,12 @@ public static class MapViewportLimits
     public const int MaxVehiclesPerFrame = 500;
 
     /// <summary>
+    /// Covering-box GEO cap for the city snapshot REST read. Larger than one map frame so
+    /// Helsinki totals are not truncated at <see cref="MaxVehiclesPerFrame"/>.
+    /// </summary>
+    public const int MaxVehiclesForCitySnapshot = 20_000;
+
+    /// <summary>
     /// Covering box for HSL / Helsinki when the client subscribes by <c>routeId</c> only
     /// (GEO needs a box; route filter is applied after the hash join). May exceed
     /// <see cref="MaxSpanDegrees"/> — only used on the server route-only path.
@@ -25,17 +31,18 @@ public static class MapViewportLimits
     public static readonly GeoBoundingBox BostonCoveringBox = new(-71.4, 42.1, -70.7, 42.55);
 
     /// <summary>Validates a subscription and returns the GEO box to query.</summary>
-    /// <param name="bbox">Client viewport; when omitted with a routeId, a feed covering box is used.</param>
+    /// <param name="bbox">Client viewport; when omitted, a feed covering box is used.</param>
     /// <param name="routeId">Optional route filter applied after the GEO join.</param>
     /// <param name="feedId">Selects the covering box when <paramref name="bbox"/> is absent.</param>
-    /// <exception cref="ArgumentException">When the subscription is incomplete or exceeds limits.</exception>
+    /// <exception cref="ArgumentException">When the bbox is incomplete or exceeds limits.</exception>
     public static GeoBoundingBox ResolveBox(GeoBoundingBox? bbox, string? routeId, string? feedId = null)
     {
         var hasBox = bbox is { } b && b.IsWellFormed;
         var hasRoute = !string.IsNullOrWhiteSpace(routeId);
         if (!hasBox && !hasRoute)
         {
-            throw new ArgumentException("Subscribe requires a bounding box and/or a routeId.");
+            // Zoomed-out city view: the client omits the oversized viewport and asks for the feed cover.
+            return CoveringBoxFor(feedId);
         }
 
         if (hasBox)

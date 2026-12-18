@@ -9,8 +9,9 @@ WORKDIR /src
 COPY Directory.Build.props Directory.Packages.props global.json TransitPulse.slnx ./
 COPY src/ ./src/
 ARG PROJECT=src/TransitPulse.Api/TransitPulse.Api.csproj
+# Ingestor's csproj enables PublishAot; the stock SDK image has no clang/gcc.
 RUN dotnet restore "$PROJECT" \
-    && dotnet publish "$PROJECT" -c Release -o /app/publish --no-restore
+    && dotnet publish "$PROJECT" -c Release -o /app/publish --no-restore -p:PublishAot=false
 
 FROM ${RUNTIME_IMAGE} AS final
 WORKDIR /app

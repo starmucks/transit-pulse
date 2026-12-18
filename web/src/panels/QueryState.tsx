@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useLocale } from '../i18n/LocaleContext'
 
 type QueryStateProps = {
   isPending: boolean
@@ -20,11 +21,12 @@ export function QueryState({
   emptyMessage,
   children,
 }: QueryStateProps) {
+  const { t } = useLocale()
   if (isPending) {
-    return <p className="panel-state">Loading…</p>
+    return <p className="panel-state">{t('panel.loading')}</p>
   }
   if (isError) {
-    return <p className="panel-state panel-state-error">{errorMessage ?? 'Request failed'}</p>
+    return <p className="panel-state panel-state-error">{errorMessage ?? t('panel.requestFailed')}</p>
   }
   if (isEmpty) {
     return <p className="panel-state">{emptyMessage}</p>

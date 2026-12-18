@@ -20,6 +20,12 @@ internal enum IngestorMode
 
     /// <summary>Archived records replayed through normalization to Kafka; nothing is archived again.</summary>
     Replay,
+
+    /// <summary>
+    /// Aspire/demo: live feeds and archive replay registered together; a Redis-backed controller picks which set runs.
+    /// Publishes to Kafka without writing the archive (same as replay) so a switch cannot re-archive history.
+    /// </summary>
+    Dual,
 }
 
 /// <summary>
@@ -35,7 +41,7 @@ internal static class RawSinkRegistration
     /// <summary>Reads the mode; a missing setting means <see cref="IngestorMode.Archive"/>.</summary>
     /// <param name="configuration">Application configuration.</param>
     /// <returns>The configured mode.</returns>
-    /// <exception cref="InvalidOperationException">The mode is not <c>archive</c>, <c>full</c> or <c>replay</c>.</exception>
+    /// <exception cref="InvalidOperationException">The mode is not <c>archive</c>, <c>full</c>, <c>replay</c> or <c>dual</c>.</exception>
     public static IngestorMode ReadMode(IConfiguration configuration) =>
         // Read as a string: binding an enum from configuration relies on reflection the AOT build may trim.
         configuration[ModeKey]?.ToUpperInvariant() switch
@@ -43,7 +49,8 @@ internal static class RawSinkRegistration
             null or "" or "ARCHIVE" => IngestorMode.Archive,
             "FULL" => IngestorMode.Full,
             "REPLAY" => IngestorMode.Replay,
-            _ => throw new InvalidOperationException($"{ModeKey} '{configuration[ModeKey]}' is unknown; use 'archive', 'full' or 'replay'."),
+            "DUAL" => IngestorMode.Dual,
+            _ => throw new InvalidOperationException($"{ModeKey} '{configuration[ModeKey]}' is unknown; use 'archive', 'full', 'replay' or 'dual'."),
         };
 
     /// <summary>Registers the archive and, in <c>full</c> and <c>replay</c> modes, normalization and publishing.</summary>
@@ -95,13 +102,17 @@ internal static class RawSinkRegistration
         });
         return services.AddSingleton<IRawSink>(provider => new NormalizingSink(
             // A replay written back would land next to the files it reads: the archive lays files out by receive time.
-            mode == IngestorMode.Replay ? NoArchive.Instance : provider.GetRequiredService<ArchiveSink>(),
+            // Dual also skips the archive: live demo traffic must not rewrite golden hours used for replay.
+            mode is IngestorMode.Replay or IngestorMode.Dual
+                ? NoArchive.Instance
+                : provider.GetRequiredService<ArchiveSink>(),
             provider.GetRequiredService<PositionRouter>(),
             provider.GetRequiredService<IPositionSink>(),
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<PositionMetrics>(),
             provider.GetRequiredService<ILogger<NormalizingSink>>(),
-            waitWhenFull: mode == IngestorMode.Replay));
+            // Dual may run paced replay; waiting avoids dropping when Kafka lags.
+            waitWhenFull: mode is IngestorMode.Replay or IngestorMode.Dual));
     }
 
     /// <summary>

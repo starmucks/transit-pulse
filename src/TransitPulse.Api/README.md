@@ -29,6 +29,13 @@
   source timestamp and model expiry when applicable. A replacement model row carries the matching
   timetable fallback. A live read or inference failure preserves available timetable rows and sets
   `liveUnavailable`. A known stop can return an empty board.
+- **Route live vehicles.** `GET …/routes/{routeId}/vehicles` counts hot-map vehicles on that route inside the city
+  covering box (same GEO path as map ticks). Unknown route → 404. Ferry and rail routes stay in the catalogue, but
+  their vehicles are omitted from this count and from SignalR map frames.
+- **City snapshot.** `GET …/feeds/{feedId}/snapshot` counts live vehicles in the city covering box after dropping
+  ferry and rail, split into bus / tram / metro, plus boarding stops (`location_type` 0) and remaining catalogue
+  routes. No active GTFS snapshot → 404. The GEO read uses a higher cap than one map frame so city totals are not
+  truncated at 500.
 - **Route punctuality.** `GET …/routes/{routeId}/punctuality` reads `punctuality_by_route_day` for one UTC `day`
   (default today). Unknown route → 404; known route with no aggregate row → 200 with zero counts.
 - **Feed punctuality (4.4).** `GET …/feeds/{feedId}/punctuality` sums the same CAGG for the feed/day
@@ -40,10 +47,12 @@
   snapshot → 404; known feed with nothing in the window → 200 `[]`. `resolved` rows and null coordinates
   stay out of this list.
 - **SignalR map (3.5 / ADR-0017).** Hub at `/hubs/vehicles`: `Subscribe(feedId, west?, south?, east?, north?, routeId?)`
-  (one subscription per connection; bbox and/or route). Route-only Subscribe uses a feed covering box
-  (`hsl` / `entur-sky` / `mbta`) for the GEO query, then filters by `routeId`. A ~100 ms ticker reads Redis GEO +
-  hashes and pushes `vehicleDelta` `{ added, updated, removed }` to that connection only — never city-wide
-  broadcast (ADR-0018). Max bbox span 0.5° (covering boxes may be larger); max 500 vehicles/frame. Redis
+  (one subscription per connection; bbox and/or route). Route-only Subscribe, and a Subscribe with neither bbox
+  nor route, use a feed covering box (`hsl` / `entur-sky` / `mbta`) for the GEO query, then filter by `routeId`
+  when present. A ~100 ms ticker reads Redis GEO + hashes, drops ferry and rail vehicles using the active GTFS
+  `route_type`, and pushes `vehicleDelta` `{ added, updated, removed }` to that connection only — never city-wide
+  broadcast (ADR-0018). GEO search over-fetches so expired hashes cannot fill the 500-vehicle frame. Max bbox span
+  0.5° (covering boxes may be larger); max 500 vehicles/frame. Redis
   backplane is registered even for a single API process. Each `Subscribe` bumps a per-connection generation so
   an in-flight tick cannot overwrite the cleared last-sent snapshot. The `web/` Vite app proxies this hub in
   Aspire and re-subscribes on pan/zoom and reconnect.

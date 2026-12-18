@@ -33,6 +33,23 @@ public sealed class VehicleTrackTests
     }
 
     [Fact]
+    public void Large_observation_rewind_resets_the_track_like_a_replay_restart()
+    {
+        Check(600);
+
+        Assert.Equal(PositionCheck.Accepted, Check(0, metresNorth: 100));
+        Assert.Equal(PositionCheck.Accepted, Check(1, metresNorth: 120));
+    }
+
+    [Fact]
+    public void Small_observation_rewind_stays_out_of_order()
+    {
+        Check(30);
+
+        Assert.Equal(PositionCheck.OutOfOrder, Check(0));
+    }
+
+    [Fact]
     public void Out_of_order_position_does_not_change_the_track()
     {
         Check(10);

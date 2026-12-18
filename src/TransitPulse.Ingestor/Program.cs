@@ -31,6 +31,9 @@ using var host = builder.Build();
 
 // Resolved before running: the host disposes its services when it stops. A failed replay stops the host like a
 // finished one, so only its flag tells the two apart.
-var replay = mode == IngestorMode.Replay ? host.Services.GetRequiredService<ReplaySource>() : null;
+var replay = mode is IngestorMode.Replay or IngestorMode.Dual
+    ? host.Services.GetRequiredService<ReplaySource>()
+    : null;
 var exitCode = await IngestionPipeline.RunHostAsync(host);
-return replay is { Failed: true } ? 1 : exitCode;
+// Dual keeps the process up after a failed replay window; only dedicated replay mode fails the process.
+return mode == IngestorMode.Replay && replay is { Failed: true } ? 1 : exitCode;

@@ -1,15 +1,26 @@
 # Demo compose runbook (stage 3.9 scaffold)
 
 Local, production-shaped stack for ADR-0016: **docker compose** with Ingestor
-**replay** of the committed `hsl-tram-9-hour` golden slice, Caddy serving
-`web/dist`, no VPS collector involved. Public hoster / domain / HTTPS session
-URL remain a follow-up (issue #87).
+**dual** mode (starts in **replay**) of a three-city golden hour — **2026-11-04
+14:00–15:00 UTC** (Helsinki afternoon / Bergen afternoon / Boston morning): HSL
+tram route `1009` sliced in the **archive** only, plus full Entur and MBTA hour
+files. **GTFS** snapshots are full (entire HSL network + Entur + MBTA) so **Live**
+catalogue, stops and route panels match online feeds. Processor uses **today's**
+service date by default (live-first); pin `SCHEDULE_SERVICE_DATE=2026-11-04` only
+when you need golden-hour trip matching during Replay. Caddy serves `web/dist`.
+No VPS collector involved. Public hoster / domain / HTTPS session URL remain a
+follow-up (issue #87).
+
+The committed Replay.Tests fixture `hsl-tram-9-hour` (06Z) is unchanged; demo
+data under `deploy/demo/data/` is gitignored and rebuilt by `prepare-golden.ps1`
+from `D:\TransitPulse` (override with `TRANSITPULSE_ARCHIVE` / `TRANSITPULSE_GTFS`).
 
 ## Prerequisites
 
 - Docker with Compose v2
-- .NET SDK (only if you rebuild images from a dirty tree; images build inside Docker)
+- .NET SDK (for `prepare-golden.ps1` / SliceReplayFixture, and if you rebuild images from a dirty tree)
 - Node.js for the static web build
+- Local collector mirror at `D:\TransitPulse` (archive + GTFS) unless env overrides are set
 
 ## Prepare once (or after fixture changes)
 
@@ -33,16 +44,22 @@ Copy-Item -Recurse web/dist deploy/demo/web-dist
 docker compose -f deploy/demo/docker-compose.yml --env-file deploy/demo/.env up --build -d
 ```
 
-1. **Health:** `curl http://localhost:8080/health` → healthy API through Caddy.
-2. **Warm-up:** wait until Worker has imported the golden GTFS zip and Ingestor
-   has been replaying for ~30–60 s (`docker compose … logs -f ingestor worker`).
-3. **URL:** open [http://localhost:8080](http://localhost:8080) — map over SignalR
-   on the replayed tram-9 hour (`Schedule__ServiceDate=2026-11-04`).
-4. Optional latency bench: [http://localhost:8080/?bench=1](http://localhost:8080/?bench=1).
+1. **Health:** `curl http://localhost:18080/health` → healthy API through Caddy
+   (host port **18080** avoids clashing with other local stacks on `:8080`).
+2. **Warm-up:** wait until Worker has imported the three GTFS zips (`hsl`,
+   `entur-sky`, `mbta`) and Ingestor has been replaying for ~30–60 s
+   (`docker compose … logs -f ingestor worker`).
+3. **URL:** open [http://localhost:18080](http://localhost:18080) — map over
+   SignalR. City switcher covers Helsinki, Bergen and Boston; **Live | Replay**
+   toggles the Ingestor source when `Demo__SourceSwitchEnabled` is set. Live
+   uses today's schedule; Replay moves the golden-hour archive (set
+   `SCHEDULE_SERVICE_DATE` + compose `Schedule__ServiceDate` only if you need
+   trip match on `2026-11-04`).
+4. Optional latency bench: [http://localhost:18080/?bench=1](http://localhost:18080/?bench=1).
 
 ## Public service status
 
-Select **Status** on the map or open [the status page](http://localhost:8080/status).
+Select **Status** on the map or open [the status page](http://localhost:18080/status).
 Keep the map open in another tab to generate updates. The standard demo
 serves this page without the optional telemetry container. The status tab
 does not create its own SignalR subscription.
@@ -67,7 +84,7 @@ $demo = @('-f', 'deploy/demo/docker-compose.yml', '-f', 'deploy/demo/telemetry.y
 docker compose @demo up --build -d
 ```
 
-Open [the map](http://localhost:8080) and keep it visible while viewing
+Open [the map](http://localhost:18080) and keep it visible while viewing
 [Transit Pulse replay](http://127.0.0.1:13000/d/transitpulse-replay/transit-pulse-replay)
 in a second window. The four services wait for the local receiver and export
 metrics every five seconds. Rates need at least two samples. The dashboard
@@ -153,13 +170,12 @@ On a pay-per-use VM, stop or delete the instance after `down -v` so charges retu
 
 ## Memory budget
 
-Hard limits in compose sum to roughly **4.7 GB** container caps (Redpanda 1.5 G +
-Timescale 1 G + apps). Idle usage is lower; keep the host at **≥ 4 GB RAM** and
-do not co-locate with the phase-A collector (ADR-0016).
+Hard limits in compose sum to roughly **5.2 GB** container caps (Redpanda 1.5 G +
+Timescale 1 G + Processor 1 G + apps). Idle usage is lower; keep the host at
+**≥ 6 GB RAM** and do not co-locate with the phase-A collector (ADR-0016).
 
 ## Not in this scaffold
 
-- Live city feed profile (optional later)
-- Real domain + Let's Encrypt (replace `:8080` in `Caddyfile` when a hoster exists)
+- Real domain + Let's Encrypt (replace Caddy host port bindings when a hoster exists)
 - Image registry publish / CI deploy
 - Deploy onto the archive collector VPS
