@@ -22,7 +22,8 @@ namespace TransitPulse.Integration.Tests.Postgres;
 
 public sealed class EtaQualityReplayTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
-    private static readonly DateTimeOffset _decision = new(2026, 12, 2, 8, 15, 0, TimeSpan.Zero);
+    // eta_predictions drops chunks older than 14 days, so a fixed calendar date eventually races retention.
+    private static readonly DateTimeOffset _decision = DateTimeOffset.UtcNow.AddMinutes(-10);
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]

@@ -5,8 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using StackExchange.Redis;
+using TransitPulse.Api;
 using TransitPulse.Api.Map;
 using TransitPulse.Domain;
+using TransitPulse.Infrastructure.Gtfs;
 using TransitPulse.Infrastructure.Redis;
 using TransitPulse.Integration.Tests.Redis;
 
@@ -35,6 +37,10 @@ public sealed class VehicleMapHubTests(RedisFixture redis) : IClassFixture<Redis
         builder.Services.AddMetrics();
         builder.Services.AddSingleton<MapDeltaMetrics>();
         builder.Services.AddSingleton<TimeProvider>(_clock);
+        // Map ticks drop ferry and rail from the GTFS catalogue; this host has no snapshot, so the filter is a no-op.
+        builder.Services.AddHybridCache();
+        builder.Services.AddSingleton<IGtfsCatalogueReader, MissingCatalogueReader>();
+        builder.Services.AddSingleton<GtfsCatalogueCache>();
         builder.Services.AddSignalR();
         builder.Services.AddHostedService<MapDeltaTicker>();
 
@@ -107,4 +113,20 @@ public sealed class VehicleMapHubTests(RedisFixture redis) : IClassFixture<Redis
             new VehiclePosition("hsl", vehicleId, $"{routeId}_trip", routeId, lat, lon, null, null, null, null, at),
             null,
             null);
+
+    private sealed class MissingCatalogueReader : IGtfsCatalogueReader
+    {
+        public Task<int?> ActiveSnapshotAsync(string feedId, CancellationToken cancellationToken) =>
+            Task.FromResult<int?>(null);
+
+        public Task<IReadOnlyList<GtfsRoute>?> ListRoutesAsync(int snapshotId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<GtfsRoute>?>(null);
+
+        public Task<IReadOnlyList<GtfsStop>?> ListStopsAsync(int snapshotId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<GtfsStop>?>(null);
+
+        public Task<RouteShapesResult?> ListRouteShapesAsync(
+            int snapshotId, string routeId, CancellationToken cancellationToken) =>
+            Task.FromResult<RouteShapesResult?>(null);
+    }
 }
