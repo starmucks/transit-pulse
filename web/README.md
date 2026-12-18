@@ -2,8 +2,17 @@
 
 React + TypeScript + Vite live map (stage 3.6–3.7, 4.3). MapLibre GL JS **v5**
 (`react-map-gl`) shows live vehicles over SignalR viewport deltas from
-`TransitPulse.Api` (`/hubs/vehicles`, ADR-0017). Marker colours encode delay; the
+`TransitPulse.Api` (`/hubs/vehicles`, ADR-0017). When the viewport span exceeds
+0.5°, Subscribe omits the bbox and the hub uses the city covering box so a
+zoomed-out map is not limited to a downtown cluster. Marker colours encode delay; the
 client drops deltas whose `generation` does not match the last `Subscribe`.
+Marker shapes encode transit mode (bus, tram, metro) from the
+active GTFS `route_type`. The vehicle card repeats that mode. Ferries and trains stay in
+GTFS and Redis but are omitted from the live map. With nothing selected, a city snapshot
+shows the city name, local time with UTC offset, live vehicles by remaining mode, boarding
+stops, and remaining routes. Helsinki chrome keeps the server clock; Bergen and Boston
+replace the last map-frame stamp with a countdown to the next position poll. Legend rows for delay buckets
+and modes are toggles that hide matching vehicles; the incident row stays informational.
 
 **Status** opens `/status` in a separate tab and leaves the map subscribed.
 The [service status page](../docs/demo-compose.md#public-service-status)
@@ -15,9 +24,12 @@ The map includes:
   next-stop forecasts, labelled by source and update time. The card lists recent
   observed arrivals and departures in its own section. Both sections refresh while open.
   When a live forecast expires, its matching timetable entry becomes visible if it is still upcoming.
+  Clicking a stop eases the camera to that stop at a neighbourhood zoom.
 - Vehicle click opens the **vehicle card**. For Helsinki, it refreshes the
   next-stop forecast every five seconds when the API model is enabled. It shows
   the model version and update time, and reports when a fresh ETA is unavailable.
+  Clicking a vehicle eases the camera to that vehicle at a neighbourhood zoom.
+  From zoom 14 the map labels each marker with the same vehicle id as the card.
 - A route link opens **route mode**: SignalR `Subscribe` with `routeId`,
   optional shape polyline, and punctuality from
   `GET /api/v1/feeds/{feed}/routes/{id}/punctuality`.

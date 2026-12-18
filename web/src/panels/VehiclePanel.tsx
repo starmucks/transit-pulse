@@ -3,19 +3,25 @@ import { useEffect, useState } from 'react'
 import { formatClock, formatDelay } from '../api/format'
 import { fetchVehicleEta } from '../api/realtime'
 import type { StopDto } from '../api/types'
+import { useLocale } from '../i18n/LocaleContext'
+import type { MessageKey } from '../i18n/messages'
+import type { VehicleMode } from '../map/routeMode'
 import type { MapVehicle } from '../map/types'
+import { modeGlyphSvg } from '../map/vehicleModeIcons'
 import { QueryState } from './QueryState'
 
 type Props = {
   feedId: string
   vehicle: MapVehicle
+  mode: VehicleMode
   stops: ReadonlyMap<string, StopDto>
   onClose: () => void
   onOpenRoute: (routeId: string) => void
 }
 
 /** Current next-stop prediction for the selected vehicle. */
-export function VehiclePanel({ feedId, vehicle, stops, onClose, onOpenRoute }: Props) {
+export function VehiclePanel({ feedId, vehicle, mode, stops, onClose, onOpenRoute }: Props) {
+  const { locale, t } = useLocale()
   const { vehicleId, routeId, tripId } = vehicle
   const query = useQuery({
     queryKey: ['vehicle-eta', feedId, vehicleId, tripId],
@@ -40,34 +46,53 @@ export function VehiclePanel({ feedId, vehicle, stops, onClose, onOpenRoute }: P
   const stop = forecast && (stops.get(forecast.stopId)?.name ?? forecast.stopId)
 
   return (
-    <aside className="side-panel" aria-label={`Vehicle ${vehicleId}`}>
+    <aside className="side-panel" aria-label={t('vehicle.kicker', { id: vehicleId })}>
       <header className="side-panel-header">
         <div>
-          <p className="side-panel-kicker">Vehicle {vehicleId}</p>
-          <h2 className="side-panel-title">{stop ?? 'Next stop'}</h2>
-          <p className="side-panel-meta">Position at {formatClock(vehicle.observedAt)} · {formatDelay(vehicle.delaySec)}</p>
+          <p className="side-panel-kicker">{t('vehicle.kicker', { id: vehicleId })}</p>
+          <p className="vehicle-mode">
+            <span
+              className="mode-glyph"
+              aria-hidden
+              dangerouslySetInnerHTML={{ __html: modeGlyphSvg(mode) }}
+            />
+            {t(`mode.${mode}` as MessageKey)}
+          </p>
+          <h2 className="side-panel-title">{stop ?? t('vehicle.nextStop')}</h2>
+          <p className="side-panel-meta">
+            {t('vehicle.positionAt', {
+              time: formatClock(vehicle.observedAt, locale),
+              delay: formatDelay(vehicle.delaySec, locale),
+            })}
+          </p>
         </div>
-        <button type="button" className="side-panel-close" aria-label="Close vehicle panel" onClick={onClose}>×</button>
+        <button type="button" className="side-panel-close" aria-label={t('vehicle.close')} onClick={onClose}>×</button>
       </header>
-      {routeId && <button className="city-switcher-btn" type="button" onClick={() => onOpenRoute(routeId)}>Route {routeId}</button>}
+      {routeId && (
+        <button className="city-switcher-btn" type="button" onClick={() => onOpenRoute(routeId)}>
+          {t('vehicle.route', { id: routeId })}
+        </button>
+      )}
       <QueryState
         isPending={query.isLoading}
         isError={query.isError}
-        errorMessage="Could not load the next-stop forecast."
+        errorMessage={t('vehicle.etaError')}
         isEmpty={!forecast}
-        emptyMessage="No fresh next-stop forecast for this vehicle."
+        emptyMessage={t('vehicle.etaEmpty')}
       >
         {forecast && (
           <dl className="event-list">
             <div className="event-row">
               <dt>Transit Pulse · {forecast.modelVersion}</dt>
-              <dd className="forecast-time">{formatClock(forecast.predictedArrivalAt)}</dd>
-              <dd className="forecast-time side-panel-meta">Calculated {formatClock(forecast.decisionAt)}</dd>
+              <dd className="forecast-time">{formatClock(forecast.predictedArrivalAt, locale)}</dd>
+              <dd className="forecast-time side-panel-meta">
+                {t('vehicle.calculated', { time: formatClock(forecast.decisionAt, locale) })}
+              </dd>
             </div>
             {forecast.scheduleAndDelayArrivalAt && (
               <div className="event-row">
-                <dt>Schedule + delay</dt>
-                <dd className="forecast-time">{formatClock(forecast.scheduleAndDelayArrivalAt)}</dd>
+                <dt>{t('vehicle.scheduleDelay')}</dt>
+                <dd className="forecast-time">{formatClock(forecast.scheduleAndDelayArrivalAt, locale)}</dd>
               </div>
             )}
           </dl>

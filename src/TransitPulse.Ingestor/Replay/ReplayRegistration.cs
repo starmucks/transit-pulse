@@ -1,5 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Options;
+using TransitPulse.Ingestor.Archive;
+using TransitPulse.Ingestor.Normalization;
 using TransitPulse.Ingestor.Pipeline;
 
 namespace TransitPulse.Ingestor.Replay;
@@ -31,7 +33,20 @@ internal static class ReplayRegistration
             })
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<ReplayOptions>, ReplayOptionsValidator>();
-        services.AddSingleton<ReplaySource>();
+        services.AddSingleton<ReplaySource>(provider =>
+        {
+            var dual = string.Equals(
+                provider.GetRequiredService<IConfiguration>()[RawSinkRegistration.ModeKey],
+                "dual",
+                StringComparison.OrdinalIgnoreCase);
+            return new ReplaySource(
+                provider.GetRequiredService<IOptions<ReplayOptions>>(),
+                provider.GetRequiredService<IOptions<ArchiveOptions>>(),
+                provider.GetRequiredService<TimeProvider>(),
+                provider.GetRequiredService<IHostApplicationLifetime>(),
+                provider.GetRequiredService<ILogger<ReplaySource>>(),
+                stopHostOnComplete: !dual);
+        });
         return services.AddSingleton<IFeedSource>(provider => provider.GetRequiredService<ReplaySource>());
     }
 

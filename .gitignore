@@ -28,6 +28,9 @@ __pycache__/
 # Local data: raw archives, training sets, models in progress
 /data/
 
+# On-demand demo mounts (prepare-golden.ps1); includes full Entur/MBTA GTFS zips
+/deploy/demo/data/
+
 # Live lag sampling outputs (large; regenerate locally)
 /tools/live-lag-sample/*.csv
 /tools/live-lag-sample/*.jsonl

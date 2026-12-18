@@ -1,10 +1,11 @@
 import type { StopDto } from '../api/types'
+import { mapFeatureId } from './mapFeatureId'
 
 export type StopFeatureCollection = {
   type: 'FeatureCollection'
   features: Array<{
     type: 'Feature'
-    id: string
+    id: number
     properties: {
       stopId: string
       name: string | null
@@ -25,7 +26,7 @@ export function stopsToGeoJson(stops: readonly StopDto[]): StopFeatureCollection
     }
     features.push({
       type: 'Feature',
-      id: stop.stopId,
+      id: mapFeatureId(`stop:${stop.stopId}`),
       properties: {
         stopId: stop.stopId,
         name: stop.name,

@@ -4,6 +4,7 @@ using TransitPulse.Api;
 using TransitPulse.Api.Eta;
 using TransitPulse.Api.Map;
 using TransitPulse.Infrastructure.Database;
+using TransitPulse.Infrastructure.Demo;
 using TransitPulse.Infrastructure.Gtfs;
 using TransitPulse.Infrastructure.Incidents;
 using TransitPulse.Infrastructure.Redis;
@@ -40,6 +41,10 @@ builder.Services.AddSingleton<IVehicleViewportReader, VehicleViewportReader>();
 builder.Services.AddSingleton<MapSubscriptionRegistry>();
 builder.Services.AddSingleton<MapDeltaMetrics>();
 builder.Services.AddHostedService<MapDeltaTicker>();
+if (builder.Configuration.GetValue("Demo:SourceSwitchEnabled", false))
+{
+    builder.Services.AddSingleton<DemoSourceStore>();
+}
 
 var redisConnection = builder.Configuration.GetConnectionString("redis")
     ?? throw new InvalidOperationException("Connection string 'redis' is required for SignalR backplane.");
@@ -66,7 +71,10 @@ app.MapGet("/api/v1/map/activity", (MapDeltaMetrics metrics, MapSubscriptionRegi
 });
 app.MapCatalogueEndpoints();
 app.MapRealtimeEndpoints();
+app.MapRouteLiveVehiclesEndpoints();
+app.MapFeedSnapshotEndpoints();
 app.MapIncidentEndpoints();
+app.MapDemoSourceEndpoints();
 app.MapGrpcService<EtaPredictionService>();
 app.MapEtaQuality();
 app.MapVehicleEta();

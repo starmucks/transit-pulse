@@ -6,10 +6,10 @@ namespace TransitPulse.Api.Tests;
 public sealed class MapViewportLimitsTests
 {
     [Fact]
-    public void ResolveBox_rejects_missing_bbox_and_route()
+    public void ResolveBox_uses_covering_box_when_bbox_and_route_are_omitted()
     {
-        var ex = Assert.Throws<ArgumentException>(() => MapViewportLimits.ResolveBox(null, null));
-        Assert.Contains("bounding box", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(MapViewportLimits.HelsinkiCoveringBox, MapViewportLimits.ResolveBox(null, null, "hsl"));
+        Assert.Equal(MapViewportLimits.BostonCoveringBox, MapViewportLimits.ResolveBox(null, null, "mbta"));
     }
 
     [Fact]

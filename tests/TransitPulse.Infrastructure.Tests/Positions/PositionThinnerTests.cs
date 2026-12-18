@@ -47,4 +47,27 @@ public sealed class PositionThinnerTests
         thinner.Record("hsl", "40/415", at);
         Assert.False(thinner.ShouldKeep("hsl", "40/415", at));
     }
+
+    [Fact]
+    public void Large_rewind_resets_the_window()
+    {
+        var thinner = new PositionThinner(_tenSeconds);
+        var first = new DateTimeOffset(2026, 11, 23, 12, 30, 0, TimeSpan.Zero);
+        thinner.Record("entur-sky", "123", first);
+
+        var rewind = first - PositionThinner.RewindReset;
+        Assert.True(thinner.ShouldKeep("entur-sky", "123", rewind));
+        thinner.Record("entur-sky", "123", rewind);
+        Assert.False(thinner.ShouldKeep("entur-sky", "123", rewind.AddSeconds(9)));
+    }
+
+    [Fact]
+    public void Small_rewind_inside_window_is_still_skipped()
+    {
+        var thinner = new PositionThinner(_tenSeconds);
+        var first = new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);
+        thinner.Record("mbta", "y1886", first);
+
+        Assert.False(thinner.ShouldKeep("mbta", "y1886", first.AddSeconds(-30)));
+    }
 }

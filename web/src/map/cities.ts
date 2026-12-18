@@ -10,8 +10,10 @@ export type CityFeed = {
   viewport: GeoBoundingBox
   /** Feed-specific attribution; map tiles stay shared. */
   attribution: string
-  /** Chrome tagline when nothing is selected. */
-  taglineIdle: string
+  /** IANA timezone for the city snapshot clock. */
+  timeZone: string
+  /** Position-feed poll period shown in chrome; HSL MQTT uses the snapshot cadence. */
+  pollSec: number
 }
 
 const MAP_CREDIT = 'map © OpenFreeMap · © OpenStreetMap contributors'
@@ -25,25 +27,29 @@ export const CITIES: readonly CityFeed[] = [
     center: { longitude: 24.941, latitude: 60.171, zoom: 13.2 },
     viewport: { west: 24.88, south: 60.14, east: 25.0, north: 60.2 },
     attribution: `© HSL (CC BY 4.0) · ${MAP_CREDIT}`,
-    taglineIdle: 'Live Helsinki · click a stop or a vehicle',
+    timeZone: 'Europe/Helsinki',
+    pollSec: 5,
   },
   {
     feedId: 'entur-sky',
     label: 'Bergen',
-    center: { longitude: 5.328, latitude: 60.391, zoom: 12.8 },
-    viewport: { west: 5.25, south: 60.35, east: 5.4, north: 60.43 },
+    // Skyss covers Vestland, not only downtown; keep the city centered but a wider Subscribe box.
+    center: { longitude: 5.328, latitude: 60.391, zoom: 11.2 },
+    viewport: { west: 5.05, south: 60.25, east: 5.55, north: 60.55 },
     attribution:
       `Contains data under the Norwegian licence for Open Government data (NLOD) distributed by Entur · ${MAP_CREDIT}`,
-    taglineIdle: 'Live Bergen · click a stop or a vehicle',
+    timeZone: 'Europe/Oslo',
+    pollSec: 30,
   },
   {
     feedId: 'mbta',
     label: 'Boston',
-    center: { longitude: -71.0589, latitude: 42.3601, zoom: 12.5 },
-    viewport: { west: -71.12, south: 42.32, east: -71.0, north: 42.4 },
+    center: { longitude: -71.0589, latitude: 42.3601, zoom: 12.2 },
+    viewport: { west: -71.18, south: 42.28, east: -70.95, north: 42.42 },
     attribution:
       `Boston transit data provided by MassDOT/MBTA. Transit Pulse is not affiliated with or endorsed by MassDOT or the MBTA · ${MAP_CREDIT}`,
-    taglineIdle: 'Live Boston · click a stop or a vehicle',
+    timeZone: 'America/New_York',
+    pollSec: 15,
   },
 ] as const
 

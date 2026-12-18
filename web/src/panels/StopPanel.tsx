@@ -4,24 +4,48 @@ import { ApiNotFoundError } from '../api/fetchJson'
 import { formatClock, formatDelay } from '../api/format'
 import { fetchStopArrivals, fetchStopEvents } from '../api/realtime'
 import type { StopDto } from '../api/types'
+import { useLocale } from '../i18n/LocaleContext'
+import { localeTag } from '../i18n/messages'
+import type { MessageKey } from '../i18n/messages'
+import type { MapVehicle } from '../map/types'
 import { QueryState } from './QueryState'
 import { visibleArrivals } from './visibleArrivals'
 
 type StopPanelProps = {
   feedId: string
   stop: StopDto
+  nearbyVehicles?: readonly MapVehicle[]
+  /** Inclusive lower bound for observed events; omit to use the API default (last hour). */
+  eventsSince?: string
   onClose: () => void
   onOpenRoute: (routeId: string) => void
+  onOpenVehicle?: (vehicleId: string) => void
+}
+
+function eventKindKey(kind: string): MessageKey {
+  if (kind === 'arrival') return 'event.arrival'
+  if (kind === 'departure') return 'event.departure'
+  if (kind === 'pass' || kind === 'passed') return 'event.pass'
+  return 'event.arrival'
 }
 
 /**
- * Side panel for one stop: upcoming arrivals and recent observed events.
+ * Side panel for one stop: vehicles near on the map, upcoming arrivals, and recent observed events.
  */
-export function StopPanel({ feedId, stop, onClose, onOpenRoute }: StopPanelProps) {
+export function StopPanel({
+  feedId,
+  stop,
+  nearbyVehicles = [],
+  eventsSince,
+  onClose,
+  onOpenRoute,
+  onOpenVehicle,
+}: StopPanelProps) {
+  const { locale, t } = useLocale()
   const refreshInterval = feedId === 'hsl' ? 5_000 : 30_000
   const query = useQuery({
-    queryKey: ['stop-events', feedId, stop.stopId],
-    queryFn: ({ signal }) => fetchStopEvents(stop.stopId, feedId, signal),
+    queryKey: ['stop-events', feedId, stop.stopId, eventsSince ?? 'default'],
+    queryFn: ({ signal }) => fetchStopEvents(stop.stopId, feedId, signal, eventsSince),
     refetchInterval: refreshInterval,
   })
   const upcoming = useQuery({
@@ -38,6 +62,7 @@ export function StopPanel({ feedId, stop, onClose, onOpenRoute }: StopPanelProps
     if (!board) return
     const asOf = Date.parse(board.asOf)
     const updateClock = () => setCutoff(asOf + Math.max(0, Date.now() - updatedAt))
+    updateClock()
     const tick = window.setInterval(updateClock, 1_000)
     return () => window.clearInterval(tick)
   }, [board, updatedAt])
@@ -45,34 +70,63 @@ export function StopPanel({ feedId, stop, onClose, onOpenRoute }: StopPanelProps
 
   const errorMessage =
     query.error instanceof ApiNotFoundError
-      ? 'Stop not found in the active GTFS snapshot.'
+      ? t('stop.notInGtfs')
       : query.error instanceof Error
         ? query.error.message
         : null
 
   return (
-    <aside className="side-panel" aria-label={`Stop ${stop.name ?? stop.stopId}`}>
+    <aside className="side-panel" aria-label={`${t('stop.kicker')} ${stop.name ?? stop.stopId}`}>
       <header className="side-panel-header">
         <div>
-          <p className="side-panel-kicker">Stop</p>
+          <p className="side-panel-kicker">{t('stop.kicker')}</p>
           <h2 className="side-panel-title">{stop.name ?? stop.stopId}</h2>
           <p className="side-panel-meta">id {stop.stopId}</p>
         </div>
-        <button type="button" className="side-panel-close" onClick={onClose} aria-label="Close stop panel">
+        <button type="button" className="side-panel-close" onClick={onClose} aria-label={t('stop.close')}>
           ×
         </button>
       </header>
 
-      <h3>Upcoming arrivals</h3>
+      {nearbyVehicles.length > 0 ? (
+        <>
+          <h3>{t('stop.nearby')}</h3>
+          <p className="side-panel-meta">{t('stop.nearbyMeta')}</p>
+          <ul className="event-list">
+            {nearbyVehicles.map((vehicle) => (
+              <li className="event-row" key={vehicle.vehicleId}>
+                <div className="event-main">
+                  {vehicle.routeId ? (
+                    <button type="button" className="event-route" onClick={() => onOpenRoute(vehicle.routeId!)}>
+                      {vehicle.routeId}
+                    </button>
+                  ) : (
+                    <span className="event-route">{vehicle.vehicleId}</span>
+                  )}
+                  {onOpenVehicle ? (
+                    <button type="button" className="event-kind" onClick={() => onOpenVehicle(vehicle.vehicleId)}>
+                      {vehicle.vehicleId}
+                    </button>
+                  ) : (
+                    <span className="event-kind">{vehicle.vehicleId}</span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      <h3>{t('stop.upcoming')}</h3>
       {board?.liveUnavailable && !upcoming.isError && (
-        <p className="side-panel-meta" role="status">Some live forecasts are temporarily unavailable.</p>
+        <p className="side-panel-meta" role="status">{t('stop.liveUnavailable')}</p>
       )}
       <QueryState
         isPending={upcoming.isPending}
         isError={upcoming.isError}
-        errorMessage="Could not load upcoming arrivals."
+        errorMessage={t('stop.arrivalsError')}
         isEmpty={arrivals.length === 0}
-        emptyMessage="No upcoming arrivals available."
+        emptyMessage={t('stop.arrivalsEmpty')}
       >
         <ul className="event-list">
           {arrivals.map((arrival) => (
@@ -81,14 +135,20 @@ export function StopPanel({ feedId, stop, onClose, onOpenRoute }: StopPanelProps
                 <button type="button" className="event-route" onClick={() => onOpenRoute(arrival.routeId)}>
                   {arrival.routeLabel}
                 </button>
-                <time dateTime={arrival.arrivalAt}>{formatClock(arrival.arrivalAt)}</time>
+                <time dateTime={arrival.arrivalAt}>{formatClock(arrival.arrivalAt, locale)}</time>
               </div>
               <div className="event-meta">
-                <span>{arrival.modelVersion ? `Transit Pulse · ${arrival.modelVersion}` : 'GTFS schedule'}</span>
                 <span>
-                  {arrival.source === 'schedule' ? 'Imported ' : 'Calculated '}
+                  {arrival.modelVersion
+                    ? `Transit Pulse · ${arrival.modelVersion}`
+                    : t('stop.gtfsSchedule')}
+                </span>
+                <span>
+                  {arrival.source === 'schedule' ? t('stop.imported') : t('stop.calculated')}
                   <time dateTime={arrival.updatedAt}>
-                    {arrival.source === 'schedule' ? new Date(arrival.updatedAt).toLocaleString() : formatClock(arrival.updatedAt)}
+                    {arrival.source === 'schedule'
+                      ? new Date(arrival.updatedAt).toLocaleString(localeTag(locale))
+                      : formatClock(arrival.updatedAt, locale)}
                   </time>
                 </span>
               </div>
@@ -96,14 +156,14 @@ export function StopPanel({ feedId, stop, onClose, onOpenRoute }: StopPanelProps
           ))}
         </ul>
       </QueryState>
-      <h3>Observed events</h3>
-      <p className="side-panel-meta">Transit Pulse Processor</p>
+      <h3>{t('stop.observed')}</h3>
+      <p className="side-panel-meta">{t('stop.observedMeta')}</p>
       <QueryState
         isPending={query.isPending}
         isError={query.isError}
         errorMessage={errorMessage}
         isEmpty={!query.isPending && !query.isError && (query.data?.length ?? 0) === 0}
-        emptyMessage="No observed arrivals in the last hour."
+        emptyMessage={t('stop.eventsEmpty')}
       >
         <ul className="event-list">
           {(query.data ?? []).map((event) => (
@@ -116,11 +176,11 @@ export function StopPanel({ feedId, stop, onClose, onOpenRoute }: StopPanelProps
                 >
                   {event.routeId}
                 </button>
-                <span className="event-kind">{event.kind}</span>
+                <span className="event-kind">{t(eventKindKey(event.kind))}</span>
               </div>
               <div className="event-meta">
-                <span>{formatClock(event.at)}</span>
-                <span>{formatDelay(event.delaySec)}</span>
+                <span>{formatClock(event.at, locale)}</span>
+                <span>{formatDelay(event.delaySec, locale)}</span>
               </div>
             </li>
           ))}

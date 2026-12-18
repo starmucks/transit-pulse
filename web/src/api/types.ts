@@ -43,6 +43,16 @@ export type StopEventDto = {
   delaySec: number | null
 }
 
+/** City-scale live snapshot for the unselected map panel. */
+export type FeedSnapshotDto = {
+  vehicles: number
+  bus: number
+  tram: number
+  metro: number
+  stops: number
+  routes: number
+}
+
 /** One UTC day of route punctuality from the CAGG. */
 export type RoutePunctualityDto = {
   day: string

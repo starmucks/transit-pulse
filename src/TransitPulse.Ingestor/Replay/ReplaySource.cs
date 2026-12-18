@@ -14,15 +14,22 @@ namespace TransitPulse.Ingestor.Replay;
 /// <param name="options">The range, feeds and pace.</param>
 /// <param name="archive">The archive to read; the same root the collector writes.</param>
 /// <param name="timeProvider">Clock for pacing.</param>
-/// <param name="lifetime">Stopped when the range is played.</param>
+/// <param name="lifetime">Stopped when the range is played in dedicated replay mode (not dual).</param>
 /// <param name="logger">Replay log.</param>
+/// <param name="stopHostOnComplete">
+/// When true (default), finishing the range stops the host. Dual mode sets this false so the process stays up for
+/// Live↔Replay switches.
+/// </param>
 internal sealed partial class ReplaySource(
     IOptions<ReplayOptions> options,
     IOptions<ArchiveOptions> archive,
     TimeProvider timeProvider,
     IHostApplicationLifetime lifetime,
-    ILogger<ReplaySource> logger) : IFeedSource
+    ILogger<ReplaySource> logger,
+    bool stopHostOnComplete = true) : IFeedSource
 {
+    private readonly bool _stopHostOnComplete = stopHostOnComplete;
+
     /// <summary>
     /// Shortest wait worth a timer. Timers tick every few milliseconds, so waiting per record would slow x10 below x1;
     /// records due sooner go out at once and the pace stays right on average.
@@ -54,6 +61,12 @@ internal sealed partial class ReplaySource(
             // Thrown, the error would make the pipeline restart the source and hit the same file again and again.
             Failed = true;
             LogFailed(ex);
+        }
+
+        if (!_stopHostOnComplete)
+        {
+            // Dual mode: return so the session ends as replay-complete; the pipeline must not auto-restart replay.
+            return;
         }
 
         lifetime.StopApplication();

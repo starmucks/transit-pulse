@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using TransitPulse.Domain;
 
 namespace TransitPulse.Ingestor.Pipeline;
 
@@ -6,19 +7,19 @@ namespace TransitPulse.Ingestor.Pipeline;
 /// Runs every feed source and moves their raw records through one bounded channel into the sink.
 /// The bounded channel is the backpressure point: when the sink falls behind, sources wait instead of
 /// growing memory. On shutdown the sources stop first and records already in the channel are still written.
+/// In <c>dual</c> mode a <see cref="ISourceModeController"/> selects live feeds or the replay source per session.
 /// </summary>
-/// <param name="sources">All configured feeds.</param>
-/// <param name="sink">Where records are stored.</param>
-/// <param name="timeProvider">Clock for restart delays.</param>
-/// <param name="metrics">Per-feed counts of what is received.</param>
-/// <param name="logger">Pipeline log.</param>
-public sealed partial class IngestionPipeline(
-    IEnumerable<IFeedSource> sources,
-    IRawSink sink,
-    TimeProvider timeProvider,
-    FeedMetrics metrics,
-    ILogger<IngestionPipeline> logger) : BackgroundService
+public sealed partial class IngestionPipeline : BackgroundService
 {
+    private readonly IReadOnlyList<IFeedSource> _sources;
+    private readonly IRawSink _sink;
+    private readonly TimeProvider _timeProvider;
+    private readonly FeedMetrics _metrics;
+#pragma warning disable IDE1006 // LoggerMessage source generator requires a field named "logger".
+    private readonly ILogger<IngestionPipeline> logger;
+#pragma warning restore IDE1006
+    private readonly ISourceModeController? _sourceMode;
+
     /// <summary>About 8 s of all feeds at ~1 200 messages/s, a few MB of memory.</summary>
     internal const int ChannelCapacity = 10_000;
 
@@ -28,6 +29,34 @@ public sealed partial class IngestionPipeline(
     /// and every feed lost its open hour for ~10 s of records (2026-10-21).
     /// </summary>
     internal static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>Creates a pipeline that runs every registered source for the life of the process.</summary>
+    public IngestionPipeline(
+        IEnumerable<IFeedSource> sources,
+        IRawSink sink,
+        TimeProvider timeProvider,
+        FeedMetrics metrics,
+        ILogger<IngestionPipeline> logger)
+        : this(sources, sink, timeProvider, metrics, logger, sourceModes: null)
+    {
+    }
+
+    /// <summary>DI constructor: an optional dual-mode controller selects live vs replay sessions.</summary>
+    internal IngestionPipeline(
+        IEnumerable<IFeedSource> sources,
+        IRawSink sink,
+        TimeProvider timeProvider,
+        FeedMetrics metrics,
+        ILogger<IngestionPipeline> logger,
+        IEnumerable<ISourceModeController>? sourceModes)
+    {
+        _sources = sources.ToList();
+        _sink = sink;
+        _timeProvider = timeProvider;
+        _metrics = metrics;
+        this.logger = logger;
+        _sourceMode = sourceModes?.FirstOrDefault();
+    }
 
     /// <summary>Runs the host until shutdown and turns the pipeline outcome into the process exit code.</summary>
     /// <param name="host">Built host with this pipeline registered as a hosted service.</param>
@@ -47,8 +76,103 @@ public sealed partial class IngestionPipeline(
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var feeds = sources.ToList();
+        var all = _sources.ToList();
+        ValidateFeedIds(all);
 
+        if (_sourceMode is null)
+        {
+            if (all.Count == 0)
+            {
+                LogNoSources();
+            }
+
+            _metrics.Started(all.Select(source => source.FeedId));
+            await RunSessionAsync(all, restartOnReturn: true, stoppingToken);
+            return;
+        }
+
+        var sourceMode = _sourceMode;
+        // ReplaySource always uses FeedId "replay"; dual sessions select by that id so tests can stub it.
+        var live = all.Where(static source => !IsReplayFeed(source)).ToList();
+        var replay = all.Where(static source => IsReplayFeed(source)).ToList();
+        _metrics.Started(all.Select(source => source.FeedId));
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            var snapshot = sourceMode.Snapshot;
+            var sessionFeeds = string.Equals(snapshot.Mode, DemoSourceProtocol.Replay, StringComparison.Ordinal)
+                ? replay
+                : live;
+            if (sessionFeeds.Count == 0)
+            {
+                LogNoSources();
+            }
+
+            sourceMode.SetStatus(DemoSourceProtocol.Switching);
+            using var sessionStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            var watch = CancelSessionWhenModeChangesAsync(sourceMode, snapshot, sessionStop);
+            sourceMode.SetStatus(snapshot.Mode);
+            try
+            {
+                // Replay must not auto-restart: finishing the window means idle replay-complete, not another pass.
+                var restartOnReturn = !string.Equals(snapshot.Mode, DemoSourceProtocol.Replay, StringComparison.Ordinal);
+                await RunSessionAsync(sessionFeeds, restartOnReturn, sessionStop.Token);
+            }
+            finally
+            {
+                if (!sessionStop.IsCancellationRequested)
+                {
+                    await sessionStop.CancelAsync();
+                }
+
+                try
+                {
+                    await watch;
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+
+            if (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            // Natural end of a replay window (not a mode switch): idle until the next UI command.
+            if (string.Equals(snapshot.Mode, DemoSourceProtocol.Replay, StringComparison.Ordinal)
+                && string.Equals(sourceMode.Snapshot.Mode, DemoSourceProtocol.Replay, StringComparison.Ordinal)
+                && sourceMode.Snapshot.Epoch == snapshot.Epoch)
+            {
+                sourceMode.NotifyReplayComplete();
+                await sourceMode.WaitForChangeAsync(snapshot, stoppingToken);
+            }
+        }
+    }
+
+    private static bool IsReplayFeed(IFeedSource source) =>
+        string.Equals(source.FeedId, "replay", StringComparison.Ordinal);
+
+    private static async Task CancelSessionWhenModeChangesAsync(
+        ISourceModeController controller,
+        SourceModeSnapshot seen,
+        CancellationTokenSource sessionStop)
+    {
+        try
+        {
+            await controller.WaitForChangeAsync(seen, sessionStop.Token);
+            if (!sessionStop.IsCancellationRequested)
+            {
+                await sessionStop.CancelAsync();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static void ValidateFeedIds(List<IFeedSource> feeds)
+    {
         // Checked before anything is opened: a bad id found at the first write would fail the sink
         // with every other feed's hour still open.
         var invalid = feeds.Where(source => !FeedIds.IsValid(source.FeedId)).Select(source => $"'{source.FeedId}'").ToList();
@@ -63,14 +187,10 @@ public sealed partial class IngestionPipeline(
         {
             throw new InvalidOperationException($"Feed ids {string.Join(", ", duplicates)} are used by more than one source.");
         }
+    }
 
-        if (feeds.Count == 0)
-        {
-            LogNoSources();
-        }
-
-        metrics.Started(feeds.Select(source => source.FeedId));
-
+    private async Task RunSessionAsync(IReadOnlyList<IFeedSource> feeds, bool restartOnReturn, CancellationToken sessionToken)
+    {
         var channel = Channel.CreateBounded<RawRecord>(new BoundedChannelOptions(ChannelCapacity)
         {
             FullMode = BoundedChannelFullMode.Wait,
@@ -78,16 +198,16 @@ public sealed partial class IngestionPipeline(
         });
 
         // Linked so that a failing sink can stop the sources too; otherwise they would wait on a full channel forever.
-        using var sourcesStop = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        using var sourcesStop = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
 
         // Armed by the stop request itself, so the budget also covers the time the sources take to stop.
-        using var drainStop = new CancellationTokenSource(Timeout.InfiniteTimeSpan, timeProvider);
-        await using var armDrainStop = stoppingToken.Register(() => drainStop.CancelAfter(DrainTimeout));
+        using var drainStop = new CancellationTokenSource(Timeout.InfiniteTimeSpan, _timeProvider);
+        await using var armDrainStop = sessionToken.Register(() => drainStop.CancelAfter(DrainTimeout));
 
-        var writing = WriteAllAsync(channel.Reader, sourcesStop, drainStop.Token);
+        var writing = WriteAllAsync(channel.Reader, sourcesStop, completeSink: _sourceMode is null, drainStop.Token);
         try
         {
-            await Task.WhenAll(feeds.Select(source => RunSourceAsync(source, channel.Writer, sourcesStop.Token)));
+            await Task.WhenAll(feeds.Select(source => RunSourceAsync(source, channel.Writer, restartOnReturn, sourcesStop.Token)));
         }
         finally
         {
@@ -98,7 +218,11 @@ public sealed partial class IngestionPipeline(
         }
     }
 
-    private async Task WriteAllAsync(ChannelReader<RawRecord> reader, CancellationTokenSource sourcesStop, CancellationToken drainStop)
+    private async Task WriteAllAsync(
+        ChannelReader<RawRecord> reader,
+        CancellationTokenSource sourcesStop,
+        bool completeSink,
+        CancellationToken drainStop)
     {
         var completing = false;
         try
@@ -113,13 +237,17 @@ public sealed partial class IngestionPipeline(
                     break;
                 }
 
-                metrics.Received(record);
-                await sink.WriteAsync(record, CancellationToken.None);
+                _metrics.Received(record);
+                await _sink.WriteAsync(record, CancellationToken.None);
             }
 
             completing = true;
             LogChannelDrained();
-            await sink.CompleteAsync(CancellationToken.None);
+            // Dual keeps the sink open across sessions; only process shutdown completes it (host dispose path).
+            if (completeSink)
+            {
+                await _sink.CompleteAsync(CancellationToken.None);
+            }
         }
         catch (Exception ex)
         {
@@ -140,7 +268,7 @@ public sealed partial class IngestionPipeline(
     {
         try
         {
-            await sink.CompleteAsync(CancellationToken.None);
+            await _sink.CompleteAsync(CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -148,18 +276,22 @@ public sealed partial class IngestionPipeline(
         }
     }
 
-    private async Task RunSourceAsync(IFeedSource source, ChannelWriter<RawRecord> output, CancellationToken cancellationToken)
+    private async Task RunSourceAsync(
+        IFeedSource source,
+        ChannelWriter<RawRecord> output,
+        bool restartOnReturn,
+        CancellationToken cancellationToken)
     {
         // Growing delays: a broker down for an hour costs about one attempt and log line a minute, not one every 5 s.
         var backoff = new RestartBackoff(Random.Shared);
         while (true)
         {
-            var started = timeProvider.GetTimestamp();
+            var started = _timeProvider.GetTimestamp();
             Exception? failure = null;
             try
             {
                 await source.RunAsync(output, cancellationToken);
-                if (cancellationToken.IsCancellationRequested)
+                if (cancellationToken.IsCancellationRequested || !restartOnReturn)
                 {
                     return;
                 }
@@ -173,7 +305,7 @@ public sealed partial class IngestionPipeline(
                 failure = ex;
             }
 
-            var delay = backoff.Next(timeProvider.GetElapsedTime(started));
+            var delay = backoff.Next(_timeProvider.GetElapsedTime(started));
             if (failure is null)
             {
                 LogSourceReturned(source.FeedId, backoff.Failures, delay);
@@ -185,7 +317,7 @@ public sealed partial class IngestionPipeline(
 
             try
             {
-                await Task.Delay(delay, timeProvider, cancellationToken);
+                await Task.Delay(delay, _timeProvider, cancellationToken);
             }
             catch (OperationCanceledException)
             {

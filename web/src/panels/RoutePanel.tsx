@@ -2,24 +2,32 @@ import { useQuery } from '@tanstack/react-query'
 import { fetchRoutes } from '../api/catalogue'
 import { ApiNotFoundError } from '../api/fetchJson'
 import { formatAvgDelay, formatOnTimeShare } from '../api/format'
-import { fetchRoutePunctuality } from '../api/realtime'
+import { fetchRouteLiveVehicles, fetchRoutePunctuality } from '../api/realtime'
+import { useLocale } from '../i18n/LocaleContext'
 import { QueryState } from './QueryState'
 
 type RoutePanelProps = {
   feedId: string
   routeId: string
-  vehicleCount: number
   onClose: () => void
 }
 
 /**
- * Side panel for route mode: punctuality for the UTC day + live vehicle count.
+ * Side panel for route mode: live vehicles on the whole route + punctuality for the UTC day.
  */
-export function RoutePanel({ feedId, routeId, vehicleCount, onClose }: RoutePanelProps) {
+export function RoutePanel({ feedId, routeId, onClose }: RoutePanelProps) {
+  const { locale, t } = useLocale()
+  const refreshInterval = feedId === 'hsl' ? 5_000 : 15_000
   const routesQuery = useQuery({
     queryKey: ['routes', feedId],
     queryFn: ({ signal }) => fetchRoutes(feedId, signal),
     staleTime: 10 * 60_000,
+  })
+
+  const liveQuery = useQuery({
+    queryKey: ['route-live-vehicles', feedId, routeId],
+    queryFn: ({ signal }) => fetchRouteLiveVehicles(routeId, feedId, signal),
+    refetchInterval: refreshInterval,
   })
 
   const punctualityQuery = useQuery({
@@ -33,27 +41,36 @@ export function RoutePanel({ feedId, routeId, vehicleCount, onClose }: RoutePane
 
   const errorMessage =
     punctualityQuery.error instanceof ApiNotFoundError
-      ? 'Route not found in the active GTFS snapshot.'
+      ? t('route.notInGtfs')
       : punctualityQuery.error instanceof Error
         ? punctualityQuery.error.message
         : null
 
   const summary = punctualityQuery.data
+  const liveCount = liveQuery.data?.count
+  const liveLabel =
+    liveQuery.isPending && liveCount === undefined
+      ? t('panel.loading')
+      : liveQuery.isError
+        ? t('route.vehiclesError')
+        : t('route.vehicles', { count: liveCount ?? 0 })
 
   return (
-    <aside className="side-panel" aria-label={`Route ${title}`}>
+    <aside className="side-panel" aria-label={`${t('route.kicker')} ${title}`}>
       <header className="side-panel-header">
         <div>
-          <p className="side-panel-kicker">Route</p>
+          <p className="side-panel-kicker">{t('route.kicker')}</p>
           <h2 className="side-panel-title">{title}</h2>
           <p className="side-panel-meta">{subtitle}</p>
         </div>
-        <button type="button" className="side-panel-close" onClick={onClose} aria-label="Close route panel">
+        <button type="button" className="side-panel-close" onClick={onClose} aria-label={t('route.close')}>
           ×
         </button>
       </header>
 
-      <p className="route-live">{vehicleCount} vehicles on this route</p>
+      <p className="route-live" aria-live="polite">
+        {liveLabel}
+      </p>
 
       <QueryState
         isPending={punctualityQuery.isPending}
@@ -65,15 +82,15 @@ export function RoutePanel({ feedId, routeId, vehicleCount, onClose }: RoutePane
         {summary ? (
           <dl className="punctuality-grid">
             <div>
-              <dt>UTC day</dt>
+              <dt>{t('route.utcDay')}</dt>
               <dd>{summary.day}</dd>
             </div>
             <div>
-              <dt>Arrivals</dt>
+              <dt>{t('route.arrivals')}</dt>
               <dd>{summary.arrivals}</dd>
             </div>
             <div>
-              <dt>On time</dt>
+              <dt>{t('route.onTime')}</dt>
               <dd>
                 {formatOnTimeShare(
                   summary.onTimeArrivals,
@@ -83,8 +100,8 @@ export function RoutePanel({ feedId, routeId, vehicleCount, onClose }: RoutePane
               </dd>
             </div>
             <div>
-              <dt>Avg delay</dt>
-              <dd>{formatAvgDelay(summary.avgArrivalDelaySec)}</dd>
+              <dt>{t('route.avgDelay')}</dt>
+              <dd>{formatAvgDelay(summary.avgArrivalDelaySec, locale)}</dd>
             </div>
           </dl>
         ) : null}
