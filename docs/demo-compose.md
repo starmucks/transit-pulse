@@ -54,7 +54,9 @@ docker compose -f deploy/demo/docker-compose.yml --env-file deploy/demo/.env up 
    toggles the Ingestor source when `Demo__SourceSwitchEnabled` is set. Live
    uses today's schedule; Replay moves the golden-hour archive (set
    `SCHEDULE_SERVICE_DATE` + compose `Schedule__ServiceDate` only if you need
-   trip match on `2026-11-04`).
+   trip match on `2026-11-04`). The API loads the verified `eta-lgbm-v2` bundle
+   from `artifacts/eta-city-experiment/onnx-v2-entur60`. Vehicle and stop cards
+   then show the next-stop model forecast in all three cities.
 4. Optional latency bench: [http://localhost:18080/?bench=1](http://localhost:18080/?bench=1).
 
 ## Public service status

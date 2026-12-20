@@ -113,6 +113,7 @@ services:
       # set SCHEDULE_SERVICE_DATE=2026-11-04 in .env and add Schedule__ServiceDate: ${SCHEDULE_SERVICE_DATE}.
       Schedule__StartupWait: 00:02:00
     mem_limit: 1g
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
@@ -162,6 +163,9 @@ services:
       ConnectionStrings__transitpulse: Host=postgres;Port=5432;Database=transitpulse;Username=postgres;Password=${POSTGRES_PASSWORD:-transitpulse-demo}
       ConnectionStrings__redis: redis:6379,password=${REDIS_PASSWORD:-transitpulse-demo}
       Demo__SourceSwitchEnabled: "true"
+      Eta__BundleDirectory: /eta
+    volumes:
+      - ../../artifacts/eta-city-experiment/onnx-v2-entur60:/eta:ro
     mem_limit: 384m
     depends_on:
       postgres:

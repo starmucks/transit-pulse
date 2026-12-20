@@ -62,17 +62,23 @@ public sealed class StopArrivalsTests(PostgresFixture postgres, RedisFixture red
 
         var scheduled = await ReadTripAsync();
         Assert.Equal("schedule", scheduled.GetProperty("source").GetString());
+        Assert.Equal(JsonValueKind.Null, scheduled.GetProperty("vehicleId").ValueKind);
         Assert.Equal(clock.GetUtcNow().AddMinutes(5), scheduled.GetProperty("arrivalAt").GetDateTimeOffset());
 
         await geo.UpsertManyAsync([Position("1171414", 2, clock.GetUtcNow())], Ct);
-        Assert.Equal("schedule", (await ReadTripAsync()).GetProperty("source").GetString());
+        var passed = await ReadTripAsync();
+        Assert.Equal("schedule", passed.GetProperty("source").GetString());
+        Assert.Equal(JsonValueKind.Null, passed.GetProperty("vehicleId").ValueKind);
 
         await geo.UpsertManyAsync([Position(Stop, 1, clock.GetUtcNow().AddSeconds(2))], Ct);
-        Assert.Equal("schedule", (await ReadTripAsync()).GetProperty("source").GetString());
+        var approaching = await ReadTripAsync();
+        Assert.Equal("schedule", approaching.GetProperty("source").GetString());
+        Assert.Equal("eta-tram", approaching.GetProperty("vehicleId").GetString());
 
         clock.Advance(TimeSpan.FromSeconds(2));
         var forecast = await ReadTripAsync();
         Assert.Equal("transitPulse", forecast.GetProperty("source").GetString());
+        Assert.Equal("eta-tram", forecast.GetProperty("vehicleId").GetString());
         Assert.Equal("9", forecast.GetProperty("routeLabel").GetString());
         Assert.Equal("eta-test-v1", forecast.GetProperty("modelVersion").GetString());
         Assert.Equal(clock.GetUtcNow().AddSeconds(1), forecast.GetProperty("arrivalAt").GetDateTimeOffset());
