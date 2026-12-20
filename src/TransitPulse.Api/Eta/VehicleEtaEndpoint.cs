@@ -9,9 +9,8 @@ namespace TransitPulse.Api.Eta;
 internal static class VehicleEtaEndpoint
 {
     private const double NeighborRadiusMetres = 1000;
-    internal static readonly TimeSpan PositionMaxAge = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan PositionMaxAge = FeedEtaRules.HelsinkiMaxAge;
     private static readonly TimeSpan _neighborMaxAge = TimeSpan.FromSeconds(120);
-    private static readonly TimeZoneInfo _helsinki = TimeZoneInfo.FindSystemTimeZoneById("Europe/Helsinki");
 
     public static void MapVehicleEta(this IEndpointRouteBuilder endpoints) =>
         endpoints.MapGet("/api/v1/feeds/{feedId}/vehicle-eta", ReadAsync)
@@ -22,14 +21,15 @@ internal static class VehicleEtaEndpoint
         EtaPredictionService prediction, HttpContext http, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (feedId != "hsl" || string.IsNullOrWhiteSpace(vehicleId) || !prediction.IsConfigured)
+        if (!FeedEtaRules.TryGetZone(feedId, out _) || string.IsNullOrWhiteSpace(vehicleId) || !prediction.IsConfigured)
         {
             return TypedResults.NotFound();
         }
 
+        var maxAge = FeedEtaRules.MaxAge(feedId);
         var db = redis.GetDatabase();
         var snapshot = await ReadSnapshotAsync(db, feedId, vehicleId, ct);
-        if (snapshot is null || !IsAvailable(snapshot.Position, time.GetUtcNow(), PositionMaxAge)
+        if (snapshot is null || !IsAvailable(snapshot.Position, time.GetUtcNow(), maxAge)
             || snapshot.Schedule is not { NextStop: { IsStanding: false }, AlongRouteMetres: not null })
         {
             return TypedResults.NotFound();
@@ -66,7 +66,7 @@ internal static class VehicleEtaEndpoint
             target.StopId,
             target.StopSequence,
             DecisionAt = decision,
-            ValidUntil = current.Position.ObservedAt + PositionMaxAge,
+            ValidUntil = current.Position.ObservedAt + maxAge,
             reply.ModelVersion,
             PredictedArrivalAt = reply.PredictedArrivalAt.ToDateTimeOffset(),
             ScheduleAndDelayArrivalAt = scheduleAndDelay,
@@ -77,13 +77,14 @@ internal static class VehicleEtaEndpoint
         EnrichedPosition snapshot, IEnumerable<EnrichedPosition> neighbors, DateTimeOffset decision)
     {
         var position = snapshot.Position;
-        if (!IsAvailable(position, decision, PositionMaxAge)
+        if (!FeedEtaRules.TryGetZone(position.FeedId, out var zone)
+            || !IsAvailable(position, decision, FeedEtaRules.MaxAge(position.FeedId))
             || snapshot.Schedule is not { NextStop: { IsStanding: false } stop, AlongRouteMetres: { } along } progress)
         {
             return null;
         }
 
-        var local = TimeZoneInfo.ConvertTime(decision, _helsinki);
+        var local = TimeZoneInfo.ConvertTime(decision, zone);
         var request = new ArrivalPredictionRequest
         {
             FeatureSchemaVersion = "eta-features-v1",
@@ -131,7 +132,7 @@ internal static class VehicleEtaEndpoint
         Add("current_delay_s", snapshot.DelaySec);
         if (stop.ArrivalSeconds is { } seconds)
         {
-            Add("scheduled_arrival_in_s", (ScheduleDeviation.ScheduledAt(progress.ServiceDate, seconds, _helsinki) - decision).TotalSeconds);
+            Add("scheduled_arrival_in_s", (ScheduleDeviation.ScheduledAt(progress.ServiceDate, seconds, zone) - decision).TotalSeconds);
         }
 
         return request;
