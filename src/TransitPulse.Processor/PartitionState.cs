@@ -66,7 +66,7 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
 
             // Trip rolled off the loaded window, or this feed's schedule is not ready yet: drop the vehicle instead of
             // failing the whole Processor assign (other feeds keep running).
-            if (VehicleState.TryRestore(vehicle.State, schedule.ReadCurrent(feedId)) is not { } restored
+            if (VehicleState.TryRestore(vehicle.State, schedule.ReadCurrent(feedId), StopGapSeconds(feedId)) is not { } restored
                 || !state._vehicles.TryAdd(vehicle.Key, restored))
             {
                 if (state._vehicles.ContainsKey(vehicle.Key))
@@ -86,6 +86,10 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
         var slash = vehicleKey.IndexOf('/');
         return slash > 0 ? vehicleKey[..slash] : null;
     }
+
+    // Entur positions often arrive just over 30 s apart, so the shared gap would drop most Bergen stop events.
+    private static double StopGapSeconds(string? feedId) =>
+        string.Equals(feedId, "entur-sky", StringComparison.Ordinal) ? 60 : StopDetector.MaxGapSeconds;
 
     /// <summary>Judges one message and moves the partition past it, whatever the verdict.</summary>
     /// <param name="offset">The message's offset.</param>
@@ -111,7 +115,7 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
 
         if (!_vehicles.TryGetValue(key, out var vehicle))
         {
-            vehicle = new VehicleState();
+            vehicle = new VehicleState(StopGapSeconds(FeedIdOf(key)));
             _vehicles.Add(key, vehicle);
         }
 
@@ -236,7 +240,9 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
 
         public RouteProgress Route { get; private init; } = new();
 
-        public StopDetector Stops { get; private init; } = new();
+        public StopDetector Stops { get; private set; }
+
+        public VehicleState(double maxGapSeconds) => Stops = new StopDetector(maxGapSeconds);
 
         public int? ObservedDelaySec { get; set; }
 
@@ -255,7 +261,7 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
             DetectorDelaySec);
 
         public static VehicleState Restore(VehicleStateSnapshot snapshot, TripSchedule? schedule) =>
-            TryRestore(snapshot, schedule)
+            TryRestore(snapshot, schedule, StopDetector.MaxGapSeconds)
             ?? throw new InvalidOperationException(
                 snapshot.Stops.HasPattern
                     ? $"Trip {snapshot.Stops.TripId} on {snapshot.Stops.ServiceDate} is absent from the current schedule."
@@ -265,7 +271,7 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
         /// Restores vehicle state when every referenced trip is still in <paramref name="schedule"/>; otherwise
         /// <see langword="null"/> so a multi-feed host can drop one city without stopping the others.
         /// </summary>
-        public static VehicleState? TryRestore(VehicleStateSnapshot snapshot, TripSchedule? schedule)
+        public static VehicleState? TryRestore(VehicleStateSnapshot snapshot, TripSchedule? schedule, double maxGapSeconds)
         {
             StopPattern? pattern = null;
             if (snapshot.Stops.HasPattern)
@@ -309,11 +315,11 @@ internal sealed class PartitionState(CurrentTripSchedule schedule)
                 timetable = delayTrip.Timetable;
             }
 
-            return new VehicleState
+            return new VehicleState(maxGapSeconds)
             {
                 Track = VehicleTrack.Restore(snapshot.Track),
                 Route = RouteProgress.Restore(snapshot.Route),
-                Stops = StopDetector.Restore(snapshot.Stops, pattern),
+                Stops = StopDetector.Restore(snapshot.Stops, pattern, maxGapSeconds),
                 _delayTripId = snapshot.DelayTripId,
                 _delayServiceDate = snapshot.DelayServiceDate,
                 _delayTimetable = timetable,

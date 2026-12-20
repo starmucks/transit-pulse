@@ -91,18 +91,24 @@ internal static class ProcessorCheckpoint
         foreach (var saved in snapshot.BunchingOwnership)
         {
             if (saved.Vehicles is null
-                || !partitionSnapshots.TryGetValue(saved.Partition, out var partition)
+                || !partitionSnapshots.ContainsKey(saved.Partition)
+                || !partitions.TryGetValue(saved.Partition, out var restoredPartition)
                 || ownership.ContainsKey(saved.Partition))
             {
                 throw new ArgumentException("The Processor checkpoint contains invalid bunching ownership.", nameof(snapshot));
             }
 
+            // Check the restored partition, not the raw snapshot: PartitionState.Restore drops vehicles whose
+            // trips left the loaded schedule window, and a later Capture must not see those keys in ownership.
+            var restoredKeys = restoredPartition.Capture().Vehicles
+                .Select(vehicle => vehicle.Key)
+                .ToHashSet(StringComparer.Ordinal);
             var vehicles = new HashSet<(string FeedId, string VehicleId)>();
             foreach (var savedVehicle in saved.Vehicles)
             {
                 var vehicle = ValidateVehicle(savedVehicle.FeedId, savedVehicle.VehicleId);
                 // Vehicle may have been dropped when its trip was absent from the current schedule.
-                if (!partition.Vehicles.Any(item => item.Key == $"{vehicle.FeedId}/{vehicle.VehicleId}"))
+                if (!restoredKeys.Contains($"{vehicle.FeedId}/{vehicle.VehicleId}"))
                 {
                     continue;
                 }
