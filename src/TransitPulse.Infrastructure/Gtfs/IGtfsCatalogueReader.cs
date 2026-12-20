@@ -14,4 +14,7 @@ public interface IGtfsCatalogueReader
 
     /// <summary>Lists shapes of a route in a fixed snapshot, or <see langword="null"/> when the snapshot no longer exists.</summary>
     Task<RouteShapesResult?> ListRouteShapesAsync(int snapshotId, string routeId, CancellationToken cancellationToken);
+
+    /// <summary>Lists boarding stops of a route in a fixed snapshot, or <see langword="null"/> when the snapshot no longer exists.</summary>
+    Task<RouteStopsResult?> ListRouteStopsAsync(int snapshotId, string routeId, CancellationToken cancellationToken);
 }

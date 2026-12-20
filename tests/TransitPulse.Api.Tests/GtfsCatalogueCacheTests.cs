@@ -150,5 +150,9 @@ public sealed class GtfsCatalogueCacheTests
             ShapeSnapshotCalls.Add((snapshotId, routeId));
             return Task.FromResult(ShapesBySnapshot?.Invoke(snapshotId, routeId));
         }
+
+        public Task<RouteStopsResult?> ListRouteStopsAsync(
+            int snapshotId, string routeId, CancellationToken cancellationToken) =>
+            Task.FromResult<RouteStopsResult?>(null);
     }
 }

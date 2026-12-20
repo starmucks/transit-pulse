@@ -17,6 +17,11 @@ public readonly record struct ShapeCoordinate(double Lat, double Lon);
 /// <param name="Shapes">Shapes of the route; empty when none or when the route is missing.</param>
 public sealed record RouteShapesResult(bool RouteFound, IReadOnlyList<GtfsRouteShape> Shapes);
 
+/// <summary>Result of listing boarding stops for one route.</summary>
+/// <param name="RouteFound"><see langword="true"/> when the route exists in the chosen snapshot.</param>
+/// <param name="StopIds">Distinct boarding-stop ids; empty when none or when the route is missing.</param>
+public sealed record RouteStopsResult(bool RouteFound, IReadOnlyList<string> StopIds);
+
 /// <summary>Reads routes, stops and route shapes from a feed's GTFS snapshot.</summary>
 /// <param name="dataSource">Database with the <c>gtfs</c> schema.</param>
 /// <remarks>
@@ -56,6 +61,23 @@ public sealed class GtfsCatalogueReader(NpgsqlDataSource dataSource) : IGtfsCata
 
     private const string PointsOfShapes =
         "SELECT shape_id, lat, lon FROM gtfs.shapes WHERE snapshot_id = $1 AND shape_id = ANY($2) ORDER BY shape_id, sequence";
+
+    // Boarding stops with coordinates: the map click layer uses the same location_type filter.
+    private const string StopsOfRoute =
+        """
+        SELECT DISTINCT st.stop_id
+        FROM gtfs.trips AS t
+        INNER JOIN gtfs.stop_times AS st
+          ON st.snapshot_id = t.snapshot_id AND st.trip_id = t.trip_id
+        INNER JOIN gtfs.stops AS s
+          ON s.snapshot_id = st.snapshot_id AND s.stop_id = st.stop_id
+        WHERE t.snapshot_id = $1
+          AND t.route_id = $2
+          AND s.location_type = 0
+          AND s.lat IS NOT NULL
+          AND s.lon IS NOT NULL
+        ORDER BY st.stop_id
+        """;
 
     private const string SnapshotExists = "SELECT EXISTS(SELECT 1 FROM gtfs.snapshot WHERE snapshot_id = $1)";
 
@@ -148,6 +170,56 @@ public sealed class GtfsCatalogueReader(NpgsqlDataSource dataSource) : IGtfsCata
         return await ReadRouteShapesAsync(connection, transaction, snapshotId, routeId, cancellationToken);
     }
 
+    /// <summary>Lists boarding stops of a route in the feed's active snapshot.</summary>
+    /// <param name="feedId">Feed, e.g. <c>hsl</c>.</param>
+    /// <param name="routeId">Agency route id.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
+    /// <returns>
+    /// The stops (possibly empty when the route has none), <see langword="null"/> when the feed has no active
+    /// snapshot, or <see cref="RouteStopsResult.RouteFound"/> false when the route is missing.
+    /// </returns>
+    public async Task<RouteStopsResult?> ListRouteStopsAsync(
+        string feedId, string routeId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(feedId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(routeId);
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await LockCatalogueAsync(connection, transaction, cancellationToken);
+
+        if (await ActiveSnapshotAsync(connection, feedId, cancellationToken) is not { } snapshotId)
+        {
+            return null;
+        }
+
+        return await ReadRouteStopsAsync(connection, transaction, snapshotId, routeId, cancellationToken);
+    }
+
+    /// <summary>Lists boarding stops of a route in a fixed snapshot.</summary>
+    /// <param name="snapshotId">Snapshot to read.</param>
+    /// <param name="routeId">Agency route id.</param>
+    /// <param name="cancellationToken">Stops the read.</param>
+    /// <returns>
+    /// The stops, or <see langword="null"/> when that snapshot no longer exists.
+    /// </returns>
+    public async Task<RouteStopsResult?> ListRouteStopsAsync(
+        int snapshotId, string routeId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(routeId);
+
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await LockCatalogueAsync(connection, transaction, cancellationToken);
+
+        if (!await SnapshotExistsAsync(connection, transaction, snapshotId, cancellationToken))
+        {
+            return null;
+        }
+
+        return await ReadRouteStopsAsync(connection, transaction, snapshotId, routeId, cancellationToken);
+    }
+
     private async Task<T?> ReadActiveCatalogueAsync<T>(
         string feedId,
         Func<NpgsqlConnection, NpgsqlTransaction, int, CancellationToken, Task<T>> read,
@@ -202,12 +274,37 @@ public sealed class GtfsCatalogueReader(NpgsqlDataSource dataSource) : IGtfsCata
         return new RouteShapesResult(RouteFound: true, Shapes: shapes);
     }
 
+    private static async Task<RouteStopsResult> ReadRouteStopsAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        int snapshotId,
+        string routeId,
+        CancellationToken cancellationToken)
+    {
+        if (!await RouteExistsAsync(connection, transaction, snapshotId, routeId, cancellationToken))
+        {
+            return new RouteStopsResult(RouteFound: false, StopIds: []);
+        }
+
+        var stopIds = new List<string>();
+        await using var select = new NpgsqlCommand(StopsOfRoute, connection, transaction);
+        select.Parameters.Add(new NpgsqlParameter { Value = snapshotId });
+        select.Parameters.Add(new NpgsqlParameter { Value = routeId });
+        await using var reader = await select.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            stopIds.Add(reader.GetString(0));
+        }
+
+        return new RouteStopsResult(RouteFound: true, StopIds: stopIds);
+    }
+
     private static async Task LockCatalogueAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken cancellationToken)
     {
         // Taken before choosing or verifying the snapshot: same reason as TripScheduleReader (ADR-0008).
         await using var keep = new NpgsqlCommand(
-            "LOCK TABLE gtfs.routes, gtfs.stops, gtfs.trips, gtfs.shapes IN ACCESS SHARE MODE",
+            "LOCK TABLE gtfs.routes, gtfs.stops, gtfs.trips, gtfs.shapes, gtfs.stop_times IN ACCESS SHARE MODE",
             connection,
             transaction);
         await keep.ExecuteNonQueryAsync(cancellationToken);

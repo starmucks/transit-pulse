@@ -43,6 +43,54 @@ public sealed class VehicleViewportReaderTests(RedisFixture redis) : IClassFixtu
         Assert.Equal(["inside"], vehicles.Select(v => v.VehicleId));
         Assert.Equal("1009", vehicles[0].RouteId);
         Assert.NotNull(vehicles[0].RedisWrittenAt);
+        Assert.Null(vehicles[0].NextStopId);
+    }
+
+    [Fact]
+    public async Task List_returns_the_next_stop_from_the_attribute_hash()
+    {
+        const string feed = "hsl-next-stop";
+        var writer = new VehicleGeoStore(_connection!, TimeSpan.FromSeconds(120));
+        var at = new DateTimeOffset(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
+        await writer.UpsertManyAsync(
+            [
+                new EnrichedPosition(
+                    new VehiclePosition(feed, "tram", "1009_trip", "1009", 60.17, 24.94, null, 90f, null, null, at),
+                    new ScheduledProgress(
+                        "1009_trip",
+                        "1009",
+                        0,
+                        DateOnly.FromDateTime(at.UtcDateTime),
+                        0,
+                        new EnrichedStop("1020453", 4, 43200, 43200)),
+                    30),
+            ],
+            Ct);
+
+        var reader = new VehicleViewportReader(_connection!);
+        var vehicles = await reader.ListInBoxAsync(feed, new GeoBoundingBox(24.9, 60.15, 25.0, 60.2), null, 50, Ct);
+
+        Assert.Equal("1020453", Assert.Single(vehicles).NextStopId);
+    }
+
+    [Fact]
+    public async Task Find_returns_one_live_vehicle_and_skips_an_expired_hash()
+    {
+        const string feed = "hsl-find";
+        var writer = new VehicleGeoStore(_connection!, TimeSpan.FromSeconds(120));
+        var at = new DateTimeOffset(2026, 11, 26, 12, 0, 0, TimeSpan.Zero);
+        await writer.UpsertManyAsync([Enriched(feed, "40/466", 24.94, 60.17, "1009", at)], Ct);
+        await _connection!.GetDatabase().GeoAddAsync(VehicleGeoStore.GeoKey(feed), 24.95, 60.18, "ghost");
+
+        var reader = new VehicleViewportReader(_connection);
+        var found = await reader.FindAsync(feed, "40/466", Ct);
+        var missing = await reader.FindAsync(feed, "ghost", Ct);
+
+        Assert.NotNull(found);
+        Assert.Equal("40/466", found.VehicleId);
+        Assert.Equal(24.94, found.Lon, 5);
+        Assert.Equal(60.17, found.Lat, 5);
+        Assert.Null(missing);
     }
 
     [Fact]

@@ -15,6 +15,9 @@ namespace TransitPulse.Infrastructure.Redis;
 /// <param name="IngestedAt">
 /// When the Ingestor received the raw record (C3 source-age vs pipeline). Null when the field is missing.
 /// </param>
+/// <param name="NextStopId">
+/// GTFS stop the vehicle is approaching or occupying. Null when the schedule is unresolved or the trip has ended.
+/// </param>
 public sealed record MapVehicle(
     string VehicleId,
     double Lon,
@@ -25,4 +28,5 @@ public sealed record MapVehicle(
     int? DelaySec,
     DateTimeOffset ObservedAt,
     DateTimeOffset? RedisWrittenAt = null,
-    DateTimeOffset? IngestedAt = null);
+    DateTimeOffset? IngestedAt = null,
+    string? NextStopId = null);

@@ -11,6 +11,9 @@ import type { MapVehicle } from '../map/types'
 import { QueryState } from './QueryState'
 import { visibleArrivals } from './visibleArrivals'
 
+/** Stop card shows only the nearest upcoming calls and the latest recorded events. */
+const STOP_PANEL_ROWS = 3
+
 type StopPanelProps = {
   feedId: string
   stop: StopDto
@@ -29,6 +32,40 @@ function eventKindKey(kind: string): MessageKey {
   return 'event.arrival'
 }
 
+/** Vehicle id first, then the route, matching the rest of the stop card. */
+function StopIdentity({
+  vehicleId,
+  routeId,
+  routeLabel,
+  onOpenVehicle,
+  onOpenRoute,
+}: {
+  vehicleId?: string | null
+  routeId?: string | null
+  routeLabel?: string
+  onOpenVehicle?: (vehicleId: string) => void
+  onOpenRoute: (routeId: string) => void
+}) {
+  return (
+    <span className="event-ids">
+      {vehicleId ? (
+        onOpenVehicle ? (
+          <button type="button" className="event-vehicle" onClick={() => onOpenVehicle(vehicleId)}>
+            {vehicleId}
+          </button>
+        ) : (
+          <span className="event-vehicle">{vehicleId}</span>
+        )
+      ) : null}
+      {routeId ? (
+        <button type="button" className="event-route" onClick={() => onOpenRoute(routeId)}>
+          {routeLabel ?? routeId}
+        </button>
+      ) : null}
+    </span>
+  )
+}
+
 /**
  * Side panel for one stop: vehicles near on the map, upcoming arrivals, and recent observed events.
  */
@@ -42,18 +79,18 @@ export function StopPanel({
   onOpenVehicle,
 }: StopPanelProps) {
   const { locale, t } = useLocale()
-  const refreshInterval = feedId === 'hsl' ? 5_000 : 30_000
+  const eventRefreshInterval = feedId === 'hsl' ? 5_000 : 30_000
   const query = useQuery({
-    queryKey: ['stop-events', feedId, stop.stopId, eventsSince ?? 'default'],
-    queryFn: ({ signal }) => fetchStopEvents(stop.stopId, feedId, signal, eventsSince),
-    refetchInterval: refreshInterval,
+    queryKey: ['stop-events', feedId, stop.stopId, eventsSince ?? 'default', STOP_PANEL_ROWS],
+    queryFn: ({ signal }) => fetchStopEvents(stop.stopId, feedId, signal, eventsSince, STOP_PANEL_ROWS),
+    refetchInterval: eventRefreshInterval,
   })
   const upcoming = useQuery({
     queryKey: ['stop-arrivals', feedId, stop.stopId],
     queryFn: ({ signal }) => fetchStopArrivals(stop.stopId, feedId, signal),
     staleTime: 0,
     gcTime: 0,
-    refetchInterval: refreshInterval,
+    refetchInterval: 5_000,
   })
   const board = upcoming.data
   const updatedAt = upcoming.dataUpdatedAt
@@ -66,7 +103,9 @@ export function StopPanel({
     const tick = window.setInterval(updateClock, 1_000)
     return () => window.clearInterval(tick)
   }, [board, updatedAt])
-  const arrivals = board ? visibleArrivals(board.arrivals, Math.max(Date.parse(board.asOf), cutoff)) : []
+  const arrivals = board
+    ? visibleArrivals(board.arrivals, Math.max(Date.parse(board.asOf), cutoff)).slice(0, STOP_PANEL_ROWS)
+    : []
 
   const errorMessage =
     query.error instanceof ApiNotFoundError
@@ -96,20 +135,12 @@ export function StopPanel({
             {nearbyVehicles.map((vehicle) => (
               <li className="event-row" key={vehicle.vehicleId}>
                 <div className="event-main">
-                  {vehicle.routeId ? (
-                    <button type="button" className="event-route" onClick={() => onOpenRoute(vehicle.routeId!)}>
-                      {vehicle.routeId}
-                    </button>
-                  ) : (
-                    <span className="event-route">{vehicle.vehicleId}</span>
-                  )}
-                  {onOpenVehicle ? (
-                    <button type="button" className="event-kind" onClick={() => onOpenVehicle(vehicle.vehicleId)}>
-                      {vehicle.vehicleId}
-                    </button>
-                  ) : (
-                    <span className="event-kind">{vehicle.vehicleId}</span>
-                  )}
+                  <StopIdentity
+                    vehicleId={vehicle.vehicleId}
+                    routeId={vehicle.routeId}
+                    onOpenVehicle={onOpenVehicle}
+                    onOpenRoute={onOpenRoute}
+                  />
                 </div>
               </li>
             ))}
@@ -132,9 +163,13 @@ export function StopPanel({
           {arrivals.map((arrival) => (
             <li className="event-row" key={`${arrival.tripId}/${arrival.serviceDate}/${arrival.stopSequence}`}>
               <div className="event-main">
-                <button type="button" className="event-route" onClick={() => onOpenRoute(arrival.routeId)}>
-                  {arrival.routeLabel}
-                </button>
+                <StopIdentity
+                  vehicleId={arrival.vehicleId}
+                  routeId={arrival.routeId}
+                  routeLabel={arrival.routeLabel}
+                  onOpenVehicle={onOpenVehicle}
+                  onOpenRoute={onOpenRoute}
+                />
                 <time dateTime={arrival.arrivalAt}>{formatClock(arrival.arrivalAt, locale)}</time>
               </div>
               <div className="event-meta">
@@ -166,16 +201,15 @@ export function StopPanel({
         emptyMessage={t('stop.eventsEmpty')}
       >
         <ul className="event-list">
-          {(query.data ?? []).map((event) => (
+          {(query.data ?? []).slice(0, STOP_PANEL_ROWS).map((event) => (
             <li key={event.id} className="event-row">
               <div className="event-main">
-                <button
-                  type="button"
-                  className="event-route"
-                  onClick={() => onOpenRoute(event.routeId)}
-                >
-                  {event.routeId}
-                </button>
+                <StopIdentity
+                  vehicleId={event.vehicleId}
+                  routeId={event.routeId}
+                  onOpenVehicle={onOpenVehicle}
+                  onOpenRoute={onOpenRoute}
+                />
                 <span className="event-kind">{t(eventKindKey(event.kind))}</span>
               </div>
               <div className="event-meta">

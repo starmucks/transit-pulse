@@ -9,7 +9,7 @@ import Map, {
   type ViewStateChangeEvent,
 } from 'react-map-gl/maplibre'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { fetchRoutes, fetchRouteShapes, fetchStops } from '../api/catalogue'
+import { fetchRoutes, fetchRouteShapes, fetchRouteStops, fetchStops } from '../api/catalogue'
 import {
   fetchDemoSource,
   requestDemoSource,
@@ -17,7 +17,7 @@ import {
   type DemoSourceState,
 } from '../api/demoSource'
 import { formatClockWithUtcOffset } from '../api/format'
-import { fetchIncidents } from '../api/realtime'
+import { fetchIncidents, fetchMapVehicle } from '../api/realtime'
 import type { IncidentDto, StopDto } from '../api/types'
 import { isLatencyBenchEnabled, useLatencyBench } from '../perf/useLatencyBench'
 import { createCadenceProbe } from '../perf/markerCadence'
@@ -37,10 +37,11 @@ import { filterVehiclesByDelay } from './filterVehiclesByDelay'
 import { filterVehiclesByMode } from './filterVehiclesByMode'
 import { filterVehiclesByRoute } from './filterVehiclesByRoute'
 import { latestFeedUpdateMs, secondsUntilNextUpdate } from './nextUpdateCountdown'
+import { NO_CAMERA_PADDING, panelCameraPadding, type CameraPadding } from './panelCameraPadding'
 import { modeForRoute, modesInCatalogue, VEHICLE_MODES, withoutOmittedModes, type VehicleMode } from './routeMode'
 import { shapesToGeoJson } from './shapesToGeoJson'
-import { stopsToGeoJson } from './stopsToGeoJson'
-import type { GeoBoundingBox } from './types'
+import { stopsByIdToGeoJson, stopsToGeoJson } from './stopsToGeoJson'
+import type { GeoBoundingBox, MapVehicle } from './types'
 import { useSmoothVehicleGeoJson } from './useSmoothVehicleGeoJson'
 import { useVehicleHub } from './useVehicleHub'
 import { ensureVehicleModeIcons, modeGlyphSvg, modeIconId } from './vehicleModeIcons'
@@ -48,10 +49,15 @@ import { ensureVehicleModeIcons, modeGlyphSvg, modeIconId } from './vehicleModeI
 const VEHICLE_SOURCE_ID = 'vehicles'
 const ICON_LAYER_ID = 'vehicles-icon'
 const HIT_LAYER_ID = 'vehicles-hit'
+const SELECTED_LAYER_ID = 'vehicles-selected'
 const LABEL_LAYER_ID = 'vehicles-label'
 const EMPTY_ROUTE_TYPES: ReadonlyMap<string, number> = new globalThis.Map()
 const STOP_SOURCE_ID = 'stops'
 const STOP_LAYER_ID = 'stops-circle'
+const ROUTE_STOPS_SOURCE_ID = 'route-stops'
+const ROUTE_STOPS_LAYER_ID = 'route-stops-circle'
+const NEXT_STOP_SOURCE_ID = 'next-stop'
+const NEXT_STOP_LAYER_ID = 'next-stop-circle'
 const SHAPE_SOURCE_ID = 'route-shapes'
 const SHAPE_LAYER_ID = 'route-shapes-line'
 const INCIDENT_LAYER_ID = 'incidents-circle'
@@ -91,9 +97,12 @@ export function LiveMap({
   const mapRef = useRef<MapRef>(null)
   // Pin the first paint only — later city picks fly the camera; a changing initialViewState can snap.
   const initialViewState = useRef(cityByFeedId(feedId).center).current
-  const incidentPanelRef = useRef<HTMLElement>(null)
-  const pendingIncidentLocation = useRef<string | null>(null)
+  const focusedIncidentKey = useRef<string | null>(null)
   const focusedSelection = useRef<string | null>(null)
+  const cameraPadded = useRef(false)
+  const vehicleLookup = useRef(0)
+  const [pinnedVehicle, setPinnedVehicle] = useState<MapVehicle | null>(null)
+  const [vehicleLookupState, setVehicleLookupState] = useState<'idle' | 'loading' | 'missing'>('idle')
   const [viewport, setViewport] = useState<GeoBoundingBox | null>(() => cityByFeedId(feedId).viewport)
   const [selection, setSelection] = useState<Selection | null>(null)
   const routeId = selection?.kind === 'route' ? selection.routeId : null
@@ -118,6 +127,15 @@ export function LiveMap({
       byId.set(route.routeId, route.routeType)
     }
     return byId.size > 0 ? byId : EMPTY_ROUTE_TYPES
+  }, [routesQuery.data])
+  const routeShortNameById = useMemo(() => {
+    const byId = new globalThis.Map<string, string>()
+    for (const route of routesQuery.data ?? []) {
+      if (route.shortName) {
+        byId.set(route.routeId, route.shortName)
+      }
+    }
+    return byId
   }, [routesQuery.data])
   const cityModes = useMemo(() => modesInCatalogue(routeTypeById), [routeTypeById])
   const [enabledModes, setEnabledModes] = useState<ReadonlySet<VehicleMode>>(
@@ -154,7 +172,10 @@ export function LiveMap({
     sync && clockTick >= 0
       ? sync.sentAtMs + Math.max(0, Date.now() - sync.receivedAtMs)
       : null
-  const selectedVehicle = selection?.kind === 'vehicle' ? hubVehicles.get(selection.vehicleId) : undefined
+  const selectedVehicle = selection?.kind === 'vehicle'
+    ? hubVehicles.get(selection.vehicleId)
+      ?? (pinnedVehicle?.vehicleId === selection.vehicleId ? pinnedVehicle : undefined)
+    : undefined
   const vehiclesOnMap = useMemo(
     () => countVehiclesInView(vehicles.values(), viewport),
     [vehicles, viewport],
@@ -183,6 +204,12 @@ export function LiveMap({
   const shapesQuery = useQuery({
     queryKey: ['route-shapes', city.feedId, routeId],
     queryFn: ({ signal }) => fetchRouteShapes(city.feedId, routeId!, signal),
+    enabled: routeId !== null,
+    staleTime: 10 * 60_000,
+  })
+  const routeStopsQuery = useQuery({
+    queryKey: ['route-stops', city.feedId, routeId],
+    queryFn: ({ signal }) => fetchRouteStops(city.feedId, routeId!, signal),
     enabled: routeId !== null,
     staleTime: 10 * 60_000,
   })
@@ -228,17 +255,27 @@ export function LiveMap({
   )
 
   useLayoutEffect(() => {
-    const requestedKey = pendingIncidentLocation.current
-    pendingIncidentLocation.current = null
     const map = mapRef.current
-    const panel = incidentPanelRef.current
-    if (!map || !panel || !selectedIncident || selectedIncidentKey !== requestedKey) {
+    if (!map) {
       return
     }
+    if (!selectedIncident || !selectedIncidentKey) {
+      focusedIncidentKey.current = null
+      return
+    }
+    if (focusedIncidentKey.current === selectedIncidentKey) {
+      return
+    }
+    focusedIncidentKey.current = selectedIncidentKey
 
+    const rendered = renderedIncidentPoint(map, selectedIncidentKey)
+    cameraPadded.current = true
     map.easeTo({
-      center: [selectedIncident.lon, selectedIncident.lat],
-      offset: panelCameraOffset(map.getContainer(), panel),
+      center: rendered ?? [selectedIncident.lon, selectedIncident.lat],
+      zoom: Math.max(map.getZoom(), FOCUS_ZOOM),
+      duration: FOCUS_DURATION_MS,
+      padding: sidePanelPadding(map),
+      essential: true,
     })
   }, [selectedIncident, selectedIncidentKey])
 
@@ -261,6 +298,10 @@ export function LiveMap({
       lat = selectedVehicle.lat
     } else if (selection?.kind !== 'vehicle') {
       focusedSelection.current = null
+      if (!selection && cameraPadded.current) {
+        cameraPadded.current = false
+        map.easeTo({ padding: NO_CAMERA_PADDING, duration: FOCUS_DURATION_MS, essential: true })
+      }
       return
     }
 
@@ -270,10 +311,12 @@ export function LiveMap({
     focusedSelection.current = key
 
     const rendered = renderedSelectionPoint(map, selection)
+    cameraPadded.current = true
     map.easeTo({
       center: rendered ?? [lon, lat],
       zoom: Math.max(map.getZoom(), FOCUS_ZOOM),
       duration: FOCUS_DURATION_MS,
+      padding: sidePanelPadding(map),
       essential: true,
     })
   }, [selection, selectedVehicle])
@@ -286,6 +329,8 @@ export function LiveMap({
       }
       const next = cityByFeedId(nextFeedId)
       setSelection(null)
+      setPinnedVehicle(null)
+      setVehicleLookupState('idle')
       setViewport(next.viewport)
       // speed+curve (no fixed duration): short hops stay snappy, ocean crossings arc and take longer.
       mapRef.current?.flyTo({
@@ -314,8 +359,37 @@ export function LiveMap({
     [cadence],
   )
   // Paint glides between SignalR fixes; panels still use authoritative `vehicles`.
-  const vehicleGeoJson = useSmoothVehicleGeoJson(vehicles, city.feedId, cadence, routeTypeById)
+  const paintedVehicles = useMemo(() => {
+    if (!selectedVehicle || vehicles.has(selectedVehicle.vehicleId)) {
+      return vehicles
+    }
+    const next = new globalThis.Map(vehicles)
+    next.set(selectedVehicle.vehicleId, selectedVehicle)
+    return next
+  }, [vehicles, selectedVehicle])
+  const vehicleGeoJson = useSmoothVehicleGeoJson(paintedVehicles, city.feedId, cadence, routeTypeById)
+  const selectedVehicleId = selection?.kind === 'vehicle' ? selection.vehicleId : null
+  const paintedVehicleGeoJson = useMemo(
+    () => markSelectedVehicle(vehicleGeoJson, selectedVehicleId),
+    [vehicleGeoJson, selectedVehicleId],
+  )
   const stopGeoJson = useMemo(() => stopsToGeoJson(stopsQuery.data ?? []), [stopsQuery.data])
+  const routeStopsGeoJson = useMemo(
+    () => stopsByIdToGeoJson(routeStopsQuery.data ?? [], stopById),
+    [routeStopsQuery.data, stopById],
+  )
+  const highlightStopId =
+    selection?.kind === 'stop' ? selection.stop.stopId : (selectedVehicle?.nextStopId ?? null)
+  const highlightStops = useMemo(() => {
+    if (selection?.kind === 'stop' && !stopById.has(selection.stop.stopId)) {
+      return new globalThis.Map(stopById).set(selection.stop.stopId, selection.stop)
+    }
+    return stopById
+  }, [selection, stopById])
+  const nextStopGeoJson = useMemo(
+    () => stopsByIdToGeoJson(highlightStopId ? [highlightStopId] : [], highlightStops),
+    [highlightStopId, highlightStops],
+  )
   const incidentGeoJson = useMemo(() => ({
     type: 'FeatureCollection' as const,
     features: incidents.map((incident) => ({
@@ -346,10 +420,40 @@ export function LiveMap({
     setSelection({ kind: 'route', routeId: nextRouteId })
   }, [])
 
+  const openVehicle = useCallback((vehicleId: string) => {
+    const request = ++vehicleLookup.current
+    setVehicleLookupState('idle')
+    const local = hubVehicles.get(vehicleId)
+    if (local) {
+      setPinnedVehicle(null)
+      setSelection({ kind: 'vehicle', vehicleId })
+      return
+    }
+
+    setPinnedVehicle(null)
+    setSelection({ kind: 'vehicle', vehicleId })
+    setVehicleLookupState('loading')
+    void fetchMapVehicle(city.feedId, vehicleId)
+      .then((remote) => {
+        if (vehicleLookup.current !== request) {
+          return
+        }
+        if (!remote) {
+          setVehicleLookupState('missing')
+          return
+        }
+        setPinnedVehicle(remote)
+        setVehicleLookupState('idle')
+      })
+      .catch(() => {
+        if (vehicleLookup.current === request) {
+          setVehicleLookupState('missing')
+        }
+      })
+  }, [city.feedId, hubVehicles])
+
   function locateIncident(incident: IncidentDto) {
-    const key = incidentKey(incident)
-    pendingIncidentLocation.current = key
-    setSelection({ kind: 'incidents', incidentKey: key })
+    setSelection({ kind: 'incidents', incidentKey: incidentKey(incident) })
   }
 
   const onClick = useCallback(
@@ -357,7 +461,12 @@ export function LiveMap({
       const incidentHit = event.features?.find((feature) => feature.layer?.id === INCIDENT_LAYER_ID)
       const key = incidentHit?.properties?.key
       if (typeof key === 'string') {
-        setSelection({ kind: 'incidents', incidentKey: key })
+        const incident = incidents.find((row) => incidentKey(row) === key)
+        if (incident) {
+          locateIncident(incident)
+        } else {
+          setSelection({ kind: 'incidents', incidentKey: key })
+        }
         return
       }
 
@@ -366,7 +475,7 @@ export function LiveMap({
       )
       const vehicleId = vehicleHit?.properties?.vehicleId
       if (typeof vehicleId === 'string') {
-        setSelection({ kind: 'vehicle', vehicleId })
+        openVehicle(vehicleId)
         return
       }
 
@@ -384,7 +493,7 @@ export function LiveMap({
 
       setSelection(null)
     },
-    [stopById],
+    [incidents, openVehicle, stopById],
   )
 
   const tagline =
@@ -440,7 +549,51 @@ export function LiveMap({
           />
         </Source>
 
-        <Source id={VEHICLE_SOURCE_ID} type="geojson" data={vehicleGeoJson}>
+        {routeId && routeStopsGeoJson.features.length > 0 ? (
+          <Source id={ROUTE_STOPS_SOURCE_ID} type="geojson" data={routeStopsGeoJson}>
+            <Layer
+              id={ROUTE_STOPS_LAYER_ID}
+              type="circle"
+              paint={{
+                'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3.4, 16, 6.5],
+                'circle-color': '#0f7a6e',
+                'circle-stroke-width': 1.6,
+                'circle-stroke-color': '#f3efe6',
+                'circle-opacity': 0.92,
+              }}
+            />
+          </Source>
+        ) : null}
+
+        {nextStopGeoJson.features.length > 0 ? (
+          <Source id={NEXT_STOP_SOURCE_ID} type="geojson" data={nextStopGeoJson}>
+            <Layer
+              id={NEXT_STOP_LAYER_ID}
+              type="circle"
+              paint={{
+                'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 7, 16, 11],
+                'circle-color': '#f0b429',
+                'circle-stroke-width': 2.4,
+                'circle-stroke-color': '#10242b',
+                'circle-opacity': 0.95,
+              }}
+            />
+          </Source>
+        ) : null}
+
+        <Source id={VEHICLE_SOURCE_ID} type="geojson" data={paintedVehicleGeoJson}>
+          <Layer
+            id={SELECTED_LAYER_ID}
+            type="circle"
+            filter={['==', ['get', 'selected'], true]}
+            paint={{
+              'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 13, 14, 17, 16, 21],
+              'circle-color': '#f0b429',
+              'circle-opacity': 0.35,
+              'circle-stroke-width': 2.4,
+              'circle-stroke-color': '#10242b',
+            }}
+          />
           <Layer
             id={HIT_LAYER_ID}
             type="circle"
@@ -479,8 +632,13 @@ export function LiveMap({
                 '#c98a1a',
                 '#0f7a6e',
               ],
-              'icon-halo-color': '#10242b',
-              'icon-halo-width': 1.1,
+              'icon-halo-color': [
+                'case',
+                ['==', ['get', 'selected'], true],
+                '#f0b429',
+                '#10242b',
+              ],
+              'icon-halo-width': ['case', ['==', ['get', 'selected'], true], 2.2, 1.1],
               'icon-opacity': 0.95,
             }}
           />
@@ -614,7 +772,7 @@ export function LiveMap({
           eventsSince={stopEventsSinceForDemo(demoSource)}
           onClose={() => setSelection(null)}
           onOpenRoute={openRoute}
-          onOpenVehicle={(vehicleId) => setSelection({ kind: 'vehicle', vehicleId })}
+          onOpenVehicle={openVehicle}
         />
       ) : null}
 
@@ -634,7 +792,6 @@ export function LiveMap({
 
       {selection?.kind === 'incidents' ? (
         <IncidentPanel
-          ref={incidentPanelRef}
           incidents={incidents}
           selected={selectedIncident}
           isPending={incidentsQuery.isPending}
@@ -642,10 +799,19 @@ export function LiveMap({
           onSelect={locateIncident}
           onBack={() => setSelection({ kind: 'incidents' })}
           onClose={() => setSelection(null)}
+          routeShortNameById={routeShortNameById}
         />
       ) : null}
 
-      {selection === null || (selection.kind === 'vehicle' && !selectedVehicle)
+      {selection?.kind === 'vehicle' && !selectedVehicle ? (
+        <aside className="side-panel" aria-label={t('vehicle.lookingUp')}>
+          <p className="side-panel-meta" role="status">
+            {vehicleLookupState === 'missing' ? t('vehicle.missing') : t('vehicle.lookingUp')}
+          </p>
+        </aside>
+      ) : null}
+
+      {selection === null
         ? <CitySnapshotPanel feedId={city.feedId} nowMs={serverNowMs} refreshSec={refreshSec} /> : null}
 
       <aside className="map-legend" aria-label={t('legend.title')}>
@@ -827,15 +993,45 @@ function formatLatencyMs(value: number | null): string {
   return `${(value / 1000).toFixed(2)} s`
 }
 
-/** Shift the camera so the point sits in the free map area beside or above the panel. */
-function panelCameraOffset(container: HTMLElement, panel: HTMLElement): [number, number] {
-  const viewport = container.getBoundingClientRect()
-  const panelBounds = panel.getBoundingClientRect()
-  const leftWidth = panelBounds.left - viewport.left
-  const topHeight = panelBounds.top - viewport.top
-  return leftWidth * viewport.height > topHeight * viewport.width
-    ? [(leftWidth - viewport.width) / 2, 0]
-    : [0, (topHeight - viewport.height) / 2]
+/** Padding that keeps a focused point in the free map area beside the open side panel. */
+function sidePanelPadding(map: MapRef): CameraPadding {
+  const container = map.getContainer()
+  const panel = container.parentElement?.querySelector('.side-panel')
+  if (!(panel instanceof HTMLElement)) {
+    return NO_CAMERA_PADDING
+  }
+  return panelCameraPadding(container.getBoundingClientRect(), panel.getBoundingClientRect())
+}
+
+/** Prefer the painted incident marker so the corridor is centred where it is drawn. */
+function renderedIncidentPoint(map: MapRef, key: string): [number, number] | null {
+  const match = map.queryRenderedFeatures({ layers: [INCIDENT_LAYER_ID] })
+    .find((feature) => feature.properties?.key === key)
+  if (match?.geometry.type !== 'Point') {
+    return null
+  }
+  const [lon, lat] = match.geometry.coordinates
+  return typeof lon === 'number' && typeof lat === 'number' ? [lon, lat] : null
+}
+
+/** Marks the open vehicle so the map can draw a ring without changing its delay colour. */
+function markSelectedVehicle(
+  geojson: ReturnType<typeof useSmoothVehicleGeoJson>,
+  vehicleId: string | null,
+): ReturnType<typeof useSmoothVehicleGeoJson> {
+  if (!vehicleId) {
+    return geojson
+  }
+  return {
+    type: 'FeatureCollection',
+    features: geojson.features.map((feature) => ({
+      ...feature,
+      properties: {
+        ...feature.properties,
+        selected: feature.properties.vehicleId === vehicleId,
+      },
+    })),
+  }
 }
 
 /** Prefer the painted marker so a gliding vehicle is centred where it is drawn. */

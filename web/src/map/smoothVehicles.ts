@@ -20,6 +20,8 @@ export type SmoothVehicleFeatureCollection = {
       delaySec: number | null
       bearing: number | null
       mode?: VehicleMode
+      /** True for the vehicle whose card is open. Painted as a ring, not a delay colour. */
+      selected?: boolean
       observedAt?: string
       ingestedMs?: number | null
     }

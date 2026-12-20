@@ -113,6 +113,34 @@ public sealed class GtfsCatalogueCache(IGtfsCatalogueReader reader, HybridCache 
         }
     }
 
+    /// <summary>Returns cached boarding stops for one route, or <see langword="null"/> when the feed has no active snapshot.</summary>
+    public async Task<RouteStopsResult?> GetRouteStopsAsync(
+        string feedId, string routeId, CancellationToken cancellationToken)
+    {
+        if (await reader.ActiveSnapshotAsync(feedId, cancellationToken) is not { } snapshotId)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await cache.GetOrCreateAsync(
+                $"gtfs:{feedId}:{snapshotId}:routes:{routeId}:stops",
+                async cancel =>
+                {
+                    var result = await reader.ListRouteStopsAsync(snapshotId, routeId, cancel)
+                        ?? throw new SnapshotGoneException(snapshotId);
+                    return result with { StopIds = result.StopIds.ToArray() };
+                },
+                _entry,
+                cancellationToken: cancellationToken);
+        }
+        catch (SnapshotGoneException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Signals that the snapshot pinned in a cache key disappeared before the factory finished.</summary>
     private sealed class SnapshotGoneException(int snapshotId)
         : Exception($"GTFS snapshot {snapshotId} was dropped during catalogue read.")

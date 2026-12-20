@@ -8,7 +8,7 @@
   per completed second (oldest first, at most 60) and the number of failed map ticks in that
   window. Each API process keeps its own in-memory window, reset on restart. Counts include
   additions, updates and removals sent to each viewport. No vehicle or connection IDs are returned.
-- **Read-only GTFS.** `GtfsCatalogueReader` locks `gtfs.routes` / `stops` / `trips` / `shapes` in ACCESS SHARE, then
+- **Read-only GTFS.** `GtfsCatalogueReader` locks `gtfs.routes` / `stops` / `trips` / `shapes` / `stop_times` in ACCESS SHARE, then
   chooses the active snapshot, then reads (same rule as `TripScheduleReader`, ADR-0008). Never cache a `snapshot_id`
   across requests without putting it in the cache key.
 - **HybridCache.** L1 in-process + L2 Redis (`AddRedisDistributedCache`). Keys are `gtfs:{feedId}:{snapshotId}:…`.
@@ -23,15 +23,19 @@
   (default last 60 minutes via `TimeProvider`, optional `since` / `limit`). Unknown stop or missing GTFS snapshot →
   404; known stop with nothing in the window → 200 `[]`.
 - **Stop board (7.3).** `GET …/stops/{stopId}/arrivals` returns up to 12 items in the next hour, plus
-  `asOf`. It reads the active GTFS calendar and times for all supported feeds. In Helsinki a fresh,
-  exact next-stop model prediction can replace the matching trip, service date and stop sequence.
-  Model candidates must be within 2 km of the stop. Each item includes its source,
-  source timestamp and model expiry when applicable. A replacement model row carries the matching
-  timetable fallback. A live read or inference failure preserves available timetable rows and sets
-  `liveUnavailable`. A known stop can return an empty board.
+  `asOf`. It reads the active GTFS calendar and times for all supported feeds. A fresh
+  exact next-stop model prediction can replace the matching trip, service date and stop sequence
+  in Helsinki, Bergen and Boston. Model candidates must be within 2 km of the stop. Each item
+  includes its source, source timestamp and model expiry when applicable. A replacement model
+  row carries the matching timetable fallback. Each row also carries `vehicleId` when a nearby
+  live vehicle is still serving that trip and has not passed the stop; otherwise `vehicleId` is null.
+  A live read or inference failure preserves available timetable rows and sets `liveUnavailable`.
+  A known stop can return an empty board.
 - **Route live vehicles.** `GET …/routes/{routeId}/vehicles` counts hot-map vehicles on that route inside the city
   covering box (same GEO path as map ticks). Unknown route → 404. Ferry and rail routes stay in the catalogue, but
   their vehicles are omitted from this count and from SignalR map frames.
+- **One live vehicle.** `GET …/feeds/{feedId}/vehicle?vehicleId=` returns the current hot-map position of one
+  vehicle, including ids that contain `/`. Missing hash, unknown feed, or a ferry/rail vehicle → 404.
 - **City snapshot.** `GET …/feeds/{feedId}/snapshot` counts live vehicles in the city covering box after dropping
   ferry and rail, split into bus / tram / metro, plus boarding stops (`location_type` 0) and remaining catalogue
   routes. No active GTFS snapshot → 404. The GEO read uses a higher cap than one map frame so city totals are not
@@ -51,11 +55,14 @@
   nor route, use a feed covering box (`hsl` / `entur-sky` / `mbta`) for the GEO query, then filter by `routeId`
   when present. A ~100 ms ticker reads Redis GEO + hashes, drops ferry and rail vehicles using the active GTFS
   `route_type`, and pushes `vehicleDelta` `{ added, updated, removed }` to that connection only — never city-wide
-  broadcast (ADR-0018). GEO search over-fetches so expired hashes cannot fill the 500-vehicle frame. Max bbox span
+  broadcast (ADR-0018). Each map vehicle carries `nextStopId` from the Processor schedule when resolved.
+  GEO search over-fetches so expired hashes cannot fill the 500-vehicle frame. Max bbox span
   0.5° (covering boxes may be larger); max 500 vehicles/frame. Redis
   backplane is registered even for a single API process. Each `Subscribe` bumps a per-connection generation so
   an in-flight tick cannot overwrite the cleared last-sent snapshot. The `web/` Vite app proxies this hub in
   Aspire and re-subscribes on pan/zoom and reconnect.
+- **Route stops.** `GET …/routes/{routeId}/stops` returns distinct boarding-stop ids (`location_type` 0) served by
+  that route. Unknown route or missing GTFS snapshot → 404.
 - **Paths.** Versioned under `/api/v1/feeds/{feedId}/…`. OpenAPI document at `/openapi/v1.json`. Health at `/health`.
 
 ## Internal ETA prediction
@@ -78,16 +85,17 @@ uses the supplied schedule time and current delay. Callers can also supply the
 official forecast's receipt and arrival times. Its receipt must be at or before
 the decision.
 
-The vehicle card requests `GET /api/v1/feeds/hsl/vehicle-eta?vehicleId=<id>`.
-The API reads the latest enriched vehicle snapshot from Redis, builds
-`eta-features-v1` and uses the same inference and forecast store as gRPC.
-It returns the target trip and stop, forecast and expiry times, model version
-and schedule plus delay when available. It returns 404 for an unsupported feed,
-disabled model, unavailable next stop, standing vehicle or position over 30
-seconds old. The current projection includes same-route, same-direction nearby
-vehicles and source speed and delay. Historical motion and external context
-features are omitted on this path. Official forecasts remain available in the
-Helsinki archive replay.
+The vehicle card requests `GET /api/v1/feeds/{feedId}/vehicle-eta?vehicleId=<id>`
+for `hsl`, `entur-sky` and `mbta`. The API reads the latest enriched vehicle
+snapshot from Redis, builds `eta-features-v1` in that feed's time zone and uses
+the same inference and forecast store as gRPC. It returns the target trip and
+stop, forecast and expiry times, model version and schedule plus delay when
+available. It returns 404 for an unsupported feed, disabled model, unavailable
+next stop, standing vehicle or a position older than the feed freshness limit:
+30 seconds for Helsinki and 60 seconds for Bergen and Boston. The current
+projection includes same-route, same-direction nearby vehicles and source speed
+and delay. Historical motion and external context features are omitted on this
+path. Official forecasts remain available in the Helsinki archive replay.
 
 `GET /api/v1/eta/quality?asOf=<UTC timestamp>` reports the preceding hour of decisions,
 grouped by feed and model version. The default cutoff is now. It returns prediction
