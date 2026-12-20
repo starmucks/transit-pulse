@@ -15,12 +15,6 @@ internal static partial class StopArrivalsEndpoint
     private const int BoardLimit = 12;
     private const int StopRadiusMetres = 2000;
     private static readonly TimeSpan _horizon = TimeSpan.FromMinutes(60);
-    private static readonly Dictionary<string, TimeZoneInfo> _zones = new(StringComparer.Ordinal)
-    {
-        ["hsl"] = TimeZoneInfo.FindSystemTimeZoneById("Europe/Helsinki"),
-        ["entur-sky"] = TimeZoneInfo.FindSystemTimeZoneById("Europe/Oslo"),
-        ["mbta"] = TimeZoneInfo.FindSystemTimeZoneById("America/New_York"),
-    };
 
     public static void MapStopArrivals(this IEndpointRouteBuilder endpoints) =>
         endpoints.MapGet("/api/v1/feeds/{feedId}/stops/{stopId}/arrivals", ReadAsync)
@@ -32,7 +26,7 @@ internal static partial class StopArrivalsEndpoint
         ILoggerFactory loggerFactory, HttpContext http, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
-        if (!_zones.TryGetValue(feedId, out var zone)
+        if (!FeedEtaRules.TryGetZone(feedId, out var zone)
             || await schedule.FindStopAsync(feedId, stopId, ct) is not { } stopPosition)
         {
             return TypedResults.NotFound();
@@ -42,18 +36,15 @@ internal static partial class StopArrivalsEndpoint
         var logger = loggerFactory.CreateLogger("TransitPulse.Api.Eta.StopArrivals");
         EnrichedPosition[] live = [];
         var liveUnavailable = false;
-        if (feedId == "hsl" && prediction.IsConfigured)
+        try
         {
-            try
-            {
-                live = await ReadNearbyAsync(redis.GetDatabase(), feedId, latitude, longitude, ct);
-            }
-            catch (Exception ex) when (ex is RedisException or TimeoutException or JsonException)
-            {
-                ct.ThrowIfCancellationRequested();
-                liveUnavailable = true;
-                LogLiveUnavailable(logger, stopId, ex);
-            }
+            live = await ReadNearbyAsync(redis.GetDatabase(), feedId, latitude, longitude, ct);
+        }
+        catch (Exception ex) when (ex is RedisException or TimeoutException or JsonException)
+        {
+            ct.ThrowIfCancellationRequested();
+            liveUnavailable = true;
+            LogLiveUnavailable(logger, stopId, ex);
         }
 
         var asOf = time.GetUtcNow();
@@ -61,9 +52,12 @@ internal static partial class StopArrivalsEndpoint
         var rows = scheduled.ToDictionary(
             item => (item.TripId, item.ServiceDate, item.StopSequence),
             item => new StopArrival(item.TripId, item.ServiceDate, item.StopSequence, item.RouteId, item.RouteLabel,
+                VehicleOnTrip(live, item.TripId, item.ServiceDate, item.StopSequence),
                 item.ArrivalAt, "schedule", item.ImportedAt, null, null, null));
 
-        var targets = SelectTargets(live, stopId, latitude, longitude, asOf).ToArray();
+        var targets = prediction.IsConfigured
+            ? SelectTargets(live, stopId, latitude, longitude, asOf, FeedEtaRules.MaxAge(feedId)).ToArray()
+            : [];
         HashSet<(string TripId, DateOnly ServiceDate, int StopSequence)> arrived = [];
         if (targets.Length != 0)
         {
@@ -120,8 +114,8 @@ internal static partial class StopArrivalsEndpoint
 
             var timetable = rows.GetValueOrDefault(key);
             rows[key] = new StopArrival(progress.TripId, progress.ServiceDate, stop.StopSequence, progress.RouteId,
-                timetable?.RouteLabel ?? progress.RouteId, arrivalAt, "transitPulse", asOf,
-                target.Position.ObservedAt + VehicleEtaEndpoint.PositionMaxAge, reply.ModelVersion,
+                timetable?.RouteLabel ?? progress.RouteId, target.Position.VehicleId, arrivalAt, "transitPulse", asOf,
+                target.Position.ObservedAt + FeedEtaRules.MaxAge(feedId), reply.ModelVersion,
                 timetable is null ? null : new ScheduleFallback(timetable.ArrivalAt, timetable.UpdatedAt));
         }
 
@@ -134,10 +128,27 @@ internal static partial class StopArrivalsEndpoint
         });
     }
 
+    /// <summary>
+    /// Live vehicle still heading to this stop on the same trip, if one nearby snapshot matches.
+    /// A vehicle whose next stop is already past this sequence has left the call.
+    /// </summary>
+    internal static string? VehicleOnTrip(
+        IEnumerable<EnrichedPosition> live, string tripId, DateOnly serviceDate, int stopSequence) =>
+        live.Where(position => position.Schedule is { } progress
+                && progress.TripId == tripId
+                && progress.ServiceDate == serviceDate
+                && progress.NextStop is { } next
+                && next.StopSequence <= stopSequence)
+            .OrderByDescending(position => position.Schedule!.NextStop!.StopSequence)
+            .ThenBy(position => position.Position.VehicleId, StringComparer.Ordinal)
+            .Select(position => position.Position.VehicleId)
+            .FirstOrDefault();
+
     internal static IEnumerable<EnrichedPosition> SelectTargets(
-        IEnumerable<EnrichedPosition> nearby, string stopId, double latitude, double longitude, DateTimeOffset asOf) =>
+        IEnumerable<EnrichedPosition> nearby, string stopId, double latitude, double longitude, DateTimeOffset asOf,
+        TimeSpan maxAge) =>
         nearby.Where(position => position.Schedule?.NextStop?.StopId == stopId
-                && VehicleEtaEndpoint.IsAvailable(position.Position, asOf, VehicleEtaEndpoint.PositionMaxAge))
+                && VehicleEtaEndpoint.IsAvailable(position.Position, asOf, maxAge))
             .Select(position => (Snapshot: position, Distance:
                 GeoDistance.Metres(latitude, longitude, position.Position.Lat, position.Position.Lon)))
             .Where(item => item.Distance <= StopRadiusMetres)
@@ -159,7 +170,7 @@ internal static partial class StopArrivalsEndpoint
     }
 
     private sealed record StopArrival(
-        string TripId, DateOnly ServiceDate, int StopSequence, string RouteId, string RouteLabel,
+        string TripId, DateOnly ServiceDate, int StopSequence, string RouteId, string RouteLabel, string? VehicleId,
         DateTimeOffset ArrivalAt, string Source, DateTimeOffset UpdatedAt, DateTimeOffset? ValidUntil, string? ModelVersion,
         ScheduleFallback? ScheduleFallback);
 

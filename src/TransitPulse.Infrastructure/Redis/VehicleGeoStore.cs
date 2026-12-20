@@ -114,7 +114,9 @@ public sealed class VehicleGeoStore : IVehicleGeoStore
                         "ingested_at",
                         position.IngestedAt?.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) ?? ""),
                     new HashEntry("redis_written_at", writtenAt),
-                    new HashEntry(EtaSnapshotField, position.FeedId == "hsl" && enriched.Schedule is not null
+                    // Empty clears a previous next stop when the trip ends or the schedule is unresolved.
+                    new HashEntry("next_stop_id", enriched.Schedule?.NextStop?.StopId ?? ""),
+                    new HashEntry(EtaSnapshotField, enriched.Schedule is not null
                         ? (RedisValue)EnrichedPositionMessage.Value(enriched)
                         : RedisValue.EmptyString),
                 ]));
