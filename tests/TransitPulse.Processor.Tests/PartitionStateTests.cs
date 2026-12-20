@@ -256,6 +256,28 @@ public sealed class PartitionStateTests
     }
 
     [Fact]
+    public void Entur_records_a_stop_crossed_during_a_forty_second_gap()
+    {
+        DateOnly day = new(2026, 11, 5);
+        var line = new RouteShape([60.1, 60.3], [24.9, 24.9]);
+        var stops = new StopPattern(line, [new StopPoint("NSR:Quay:1", 1, 60.2, 24.9)]);
+        var entur = new ScheduledTrip("SKY:ServiceJourney:1", "300", 0, 12 * 3600, day, line, stops);
+        var hsl = new ScheduledTrip("1009/0/20261105/12:00:00", "1009", 0, 12 * 3600, day, line, stops);
+        var schedule = new CurrentTripSchedule([("entur-sky", TimeZoneInfo.Utc), ("hsl", TimeZoneInfo.Utc)]);
+        schedule.Replace("entur-sky", new TripSchedule([day], [entur]));
+        schedule.Replace("hsl", new TripSchedule([day], [hsl]));
+        var state = new PartitionState(schedule);
+
+        state.Process(0, "entur-sky/1", OnTrip("entur-sky", "SKY:ServiceJourney:1", 0, 60.1995));
+        state.Process(1, "entur-sky/1", OnTrip("entur-sky", "SKY:ServiceJourney:1", 40, 60.2006));
+        Assert.Contains(state.StopEvents, e => e.Kind == StopEventKind.Passed && e.FeedId == "entur-sky");
+
+        state.Process(2, "hsl/40/415", OnTrip("hsl", "1009/0/20261105/12:00:00", 0, 60.1995));
+        state.Process(3, "hsl/40/415", OnTrip("hsl", "1009/0/20261105/12:00:00", 40, 60.2006));
+        Assert.Empty(state.StopEvents);
+    }
+
+    [Fact]
     public void Dropped_position_makes_no_lookup()
     {
         var schedule = new CurrentTripSchedule("hsl", TimeZoneInfo.Utc);

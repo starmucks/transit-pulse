@@ -16,8 +16,9 @@ namespace TransitPulse.Domain;
 /// </para>
 /// <para>
 /// An arrival needs the vehicle seen driving into the zone; one first seen standing there (at its first stop, or mid-trip
-/// after a restart) only departs. Nothing is reported for a stop crossed between two positions more than
-/// <see cref="MaxGapSeconds"/> apart: the time would be a guess, and these times are labels for training.
+/// after a restart) only departs. Nothing is reported for a stop crossed between two positions farther apart than the
+/// detector's gap: the time would be a guess, and these times are labels for training. The default gap is
+/// <see cref="MaxGapSeconds"/>.
 /// </para>
 /// <para>
 /// Re-anchoring (ADR-0011) restarts from the new distance: back, so stops are found again (events keep their ids
@@ -40,6 +41,7 @@ public sealed class StopDetector
     /// <summary>A stop crossed between positions farther apart in time gets no event.</summary>
     public const double MaxGapSeconds = 30;
 
+    private readonly double _maxGapSeconds;
     private string? _tripId;
     private DateOnly _serviceDate;
     private StopPattern? _pattern;
@@ -79,7 +81,19 @@ public sealed class StopDetector
             _passedAt);
     }
 
-    internal static StopDetector Restore(StopDetectorSnapshot snapshot, StopPattern? pattern)
+    /// <summary>Creates a detector that ignores stop crossings across gaps longer than <paramref name="maxGapSeconds"/>.</summary>
+    /// <param name="maxGapSeconds">Largest observation gap, in seconds, that may still produce a stop event.</param>
+    public StopDetector(double maxGapSeconds = MaxGapSeconds)
+    {
+        if (!double.IsFinite(maxGapSeconds) || maxGapSeconds <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxGapSeconds));
+        }
+
+        _maxGapSeconds = maxGapSeconds;
+    }
+
+    internal static StopDetector Restore(StopDetectorSnapshot snapshot, StopPattern? pattern, double maxGapSeconds = MaxGapSeconds)
     {
         if (snapshot.TripId is null)
         {
@@ -96,7 +110,7 @@ public sealed class StopDetector
                 throw InvalidSnapshot();
             }
 
-            return new StopDetector();
+            return new StopDetector(maxGapSeconds);
         }
 
         if (!snapshot.HasPattern)
@@ -106,7 +120,7 @@ public sealed class StopDetector
                 throw InvalidSnapshot();
             }
 
-            return new StopDetector { _tripId = snapshot.TripId, _serviceDate = snapshot.ServiceDate };
+            return new StopDetector(maxGapSeconds) { _tripId = snapshot.TripId, _serviceDate = snapshot.ServiceDate };
         }
 
         if (pattern is null || snapshot.Next < 0 || snapshot.Next > pattern.Calls.Count)
@@ -119,7 +133,7 @@ public sealed class StopDetector
             throw InvalidSnapshot();
         }
 
-        return new StopDetector
+        return new StopDetector(maxGapSeconds)
         {
             _tripId = snapshot.TripId,
             _serviceDate = snapshot.ServiceDate,
@@ -198,7 +212,7 @@ public sealed class StopDetector
     private void Step(double along, DateTimeOffset at, ICollection<StopEvent> events)
     {
         var seconds = (at - _lastAt).TotalSeconds;
-        var seen = seconds <= MaxGapSeconds;
+        var seen = seconds <= _maxGapSeconds;
         var calls = _pattern!.Calls;
         while (_next < calls.Count)
         {

@@ -8,6 +8,9 @@
 - **Local cold start against a retained backlog:** use a fresh `Kafka:GroupId` and `Kafka:AutoOffsetReset=Latest` (default
   remains `Earliest`). Replaying old `positions.raw` against a newer GTFS schedule can fail closed when restoring trip
   state that no longer exists.
+- **Restore drops schedule-bound vehicles whose trips left the loaded window** (today ± 1). Bunching ownership is rebuilt
+  from the restored partition, not from the raw checkpoint snapshot, so the next commit can save state after a restart
+  across midnight or a multi-day pause.
 - **A commit stores the next offset to read:** the last processed offset + 1 (`PartitionState.NextOffset`).
 - **A message the broker never accepted stops the process** (`ThrowIfFailed`). Skipping it and committing further would
   lose it; a restart repeats everything since the last commit. An unreadable message is the opposite: after
@@ -35,6 +38,8 @@
   GTFS Time type specifies; hours may exceed 24 and daylight-saving transition days do not start at local midnight.
 - **Stop geometry and stop times have different sharing.** Trips through the same stops on the same shape share one
   `StopPattern`, but each GTFS `trip_id` keeps its own `StopTimetable`; calendar instances of that trip share the timetable.
+- **Entur stop events use a 60 s observation gap.** Helsinki and Boston keep the detector default of 30 s. Bergen SIRI-VM
+  positions often arrive just over 30 s apart, so the shorter gap drops most of its arrivals.
 - **Bunching is process-wide and the Processor is a singleton for now** (ADR-0013). Comparable vehicles share a feed,
   route, direction and `StopPattern`. Their spatial gap is converted to scheduled travel time; below 25 % of planned
   headway for 30 s opens one episode, and 30 s of recovery closes it. A per-partition watermark restores event-time order

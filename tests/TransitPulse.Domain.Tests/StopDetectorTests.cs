@@ -50,6 +50,31 @@ public sealed class StopDetectorTests
     }
 
     [Fact]
+    public void A_longer_gap_still_records_the_crossing()
+    {
+        var trip = Trip(500);
+        var (detector, events) = (new StopDetector(60), new List<StopEvent>());
+        Advance(detector, trip, OnRoute(440), 0, events);
+        Advance(detector, trip, OnRoute(660), 40, events);
+
+        Assert.Equal([(StopEventKind.Passed, "A", S(40 * 60 / 220.0))], Rounded(events));
+    }
+
+    [Fact]
+    public void Restored_detector_keeps_the_longer_gap()
+    {
+        var trip = Trip(500);
+        var detector = new StopDetector(60);
+        Advance(detector, trip, OnRoute(440), 0, []);
+
+        var restored = StopDetector.Restore(detector.Capture(), trip.Stops, 60);
+        var events = new List<StopEvent>();
+        Advance(restored, trip, OnRoute(660), 40, events);
+
+        Assert.Equal([(StopEventKind.Passed, "A", S(40 * 60 / 220.0))], Rounded(events));
+    }
+
+    [Fact]
     public void A_vehicle_first_seen_standing_in_the_zone_only_departs()
     {
         var events = Drive(Trip(500), (0, 495), (1, 495), (30, 495.5), (35, 540));

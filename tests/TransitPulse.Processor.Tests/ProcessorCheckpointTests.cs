@@ -113,6 +113,38 @@ public sealed class ProcessorCheckpointTests
     }
 
     [Fact]
+    public void Restore_drops_bunching_ownership_for_vehicles_whose_trips_left_the_schedule()
+    {
+        var schedule = new CurrentTripSchedule("hsl", TimeZoneInfo.Utc);
+        var line = new RouteShape([60.2, 60.2], [24.9, 24.918]);
+        var stops = new StopPattern(line, [new StopPoint("start", 1, 60.2, 24.9), new StopPoint("end", 2, 60.2, 24.918)]);
+        var trip = Trip(line, stops, "leader-trip", 0);
+        schedule.Replace(new TripSchedule([_day], [trip]));
+        var partitions = new Dictionary<int, PartitionState>
+        {
+            [0] = new PartitionState(schedule),
+        };
+        partitions[0].Process(
+            0,
+            "hsl/leader",
+            PositionMessage.Value(new VehiclePosition(
+                "hsl", "leader", "leader-trip", "1009", 60.2, 24.9, 0, null, null, null, _t0)));
+        var buffer = new BunchingEventTimeBuffer(TimeZoneInfo.Utc);
+        buffer.Assign([0]);
+        var ownership = new Dictionary<int, HashSet<(string FeedId, string VehicleId)>>
+        {
+            [0] = [("hsl", "leader")],
+        };
+        var saved = ProcessorCheckpoint.Capture(partitions, buffer, ownership);
+
+        var restored = ProcessorCheckpoint.Restore(saved, new CurrentTripSchedule("hsl", TimeZoneInfo.Utc));
+
+        Assert.Empty(Assert.Single(restored.Partitions).Value.Capture().Vehicles);
+        Assert.Empty(restored.BunchingVehicles.GetValueOrDefault(0) ?? []);
+        ProcessorCheckpoint.Capture(restored.Partitions, restored.Bunching, restored.BunchingVehicles);
+    }
+
+    [Fact]
     public void RestoreOwned_keeps_only_partitions_this_instance_owns()
     {
         var schedule = new CurrentTripSchedule("hsl", TimeZoneInfo.Utc);
