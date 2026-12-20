@@ -128,5 +128,9 @@ public sealed class VehicleMapHubTests(RedisFixture redis) : IClassFixture<Redis
         public Task<RouteShapesResult?> ListRouteShapesAsync(
             int snapshotId, string routeId, CancellationToken cancellationToken) =>
             Task.FromResult<RouteShapesResult?>(null);
+
+        public Task<RouteStopsResult?> ListRouteStopsAsync(
+            int snapshotId, string routeId, CancellationToken cancellationToken) =>
+            Task.FromResult<RouteStopsResult?>(null);
     }
 }

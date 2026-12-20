@@ -10,7 +10,7 @@ public sealed class VehicleViewportReader(IConnectionMultiplexer connection) : I
     private const double MetersPerDegreeLat = 110_540d;
     private const double MetersPerDegreeLonAtEquator = 111_320d;
     private static readonly RedisValue[] _mapFields =
-        ["lon", "lat", "route_id", "trip_id", "bearing", "delay_sec", "observed_at", "ingested_at", "redis_written_at"];
+        ["lon", "lat", "route_id", "trip_id", "bearing", "delay_sec", "observed_at", "ingested_at", "redis_written_at", "next_stop_id"];
 
     private readonly IDatabase _database = connection.GetDatabase();
 
@@ -93,6 +93,28 @@ public sealed class VehicleViewportReader(IConnectionMultiplexer connection) : I
         return vehicles;
     }
 
+    /// <inheritdoc />
+    public async Task<MapVehicle?> FindAsync(
+        string feedId,
+        string vehicleId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(feedId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(vehicleId);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var hash = await _database.HashGetAsync(VehicleGeoStore.AttributeKey(feedId, vehicleId), _mapFields);
+        var attrs = ToDictionary(hash);
+        if (attrs.Count == 0)
+        {
+            return null;
+        }
+
+        var position = await _database.GeoPositionAsync(VehicleGeoStore.GeoKey(feedId), vehicleId);
+        var hit = new GeoRadiusResult(vehicleId, distance: null, hash: null, position);
+        return TryReadVehicle(vehicleId, hit, attrs, out var vehicle) ? vehicle : null;
+    }
+
     private static bool TryReadVehicle(
         string vehicleId,
         GeoRadiusResult hit,
@@ -136,7 +158,8 @@ public sealed class VehicleViewportReader(IConnectionMultiplexer connection) : I
             ParseInt(Optional(attrs, "delay_sec")),
             observedAt,
             redisWrittenAt,
-            ingestedAt);
+            ingestedAt,
+            EmptyToNull(Optional(attrs, "next_stop_id")));
         return true;
     }
 

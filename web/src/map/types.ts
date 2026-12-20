@@ -12,6 +12,8 @@ export type MapVehicle = {
   redisWrittenAt?: string | null
   /** When Ingestor received the raw record; absent on older hashes. */
   ingestedAt?: string | null
+  /** GTFS stop the vehicle is approaching or occupying; absent when unresolved. */
+  nextStopId?: string | null
 }
 
 /** One SignalR frame — mirrors API MapVehicleDelta. */

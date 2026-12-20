@@ -14,4 +14,9 @@ public interface IVehicleViewportReader
         string? routeId,
         int limit,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Returns one live vehicle by id, or <see langword="null"/> when its attribute hash has expired.
+    /// </summary>
+    Task<MapVehicle?> FindAsync(string feedId, string vehicleId, CancellationToken cancellationToken);
 }

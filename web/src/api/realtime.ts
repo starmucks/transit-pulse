@@ -6,6 +6,7 @@ import type {
   RoutePunctualityDto,
   StopEventDto,
 } from './types'
+import type { MapVehicle } from '../map/types'
 import { DEFAULT_FEED_ID } from '../map/cities'
 
 const DEFAULT_FEED = DEFAULT_FEED_ID
@@ -16,6 +17,8 @@ export type StopArrival = {
   stopSequence: number
   routeId: string
   routeLabel: string
+  /** Live vehicle on this trip, when a nearby snapshot still serves the call. */
+  vehicleId: string | null
   arrivalAt: string
   source: 'transitPulse' | 'schedule'
   updatedAt: string
@@ -42,6 +45,24 @@ type VehicleEta = {
   scheduleAndDelayArrivalAt: string | null
 }
 
+/** Current hot-map position of one vehicle, or null when it is no longer live. */
+export async function fetchMapVehicle(
+  feedId: string,
+  vehicleId: string,
+  signal?: AbortSignal,
+): Promise<MapVehicle | null> {
+  const id = encodeURIComponent(vehicleId)
+  try {
+    return await fetchJson<MapVehicle>(
+      `/api/v1/feeds/${encodeURIComponent(feedId)}/vehicle?vehicleId=${id}`,
+      signal,
+    )
+  } catch (error) {
+    if (error instanceof ApiNotFoundError) return null
+    throw error
+  }
+}
+
 /** Latest usable forecast for a vehicle, or null when the API has no current target. */
 export async function fetchVehicleEta(feedId: string, vehicleId: string, signal?: AbortSignal): Promise<VehicleEta | null> {
   const id = encodeURIComponent(vehicleId)
@@ -59,10 +80,18 @@ export function fetchStopEvents(
   feedId = DEFAULT_FEED,
   signal?: AbortSignal,
   since?: string,
+  limit?: number,
 ): Promise<StopEventDto[]> {
-  const params = since ? `?since=${encodeURIComponent(since)}` : ''
+  const params = new URLSearchParams()
+  if (since) {
+    params.set('since', since)
+  }
+  if (limit !== undefined) {
+    params.set('limit', String(limit))
+  }
+  const query = params.size > 0 ? `?${params}` : ''
   return fetchJson(
-    `/api/v1/feeds/${encodeURIComponent(feedId)}/stops/${encodeURIComponent(stopId)}/events${params}`,
+    `/api/v1/feeds/${encodeURIComponent(feedId)}/stops/${encodeURIComponent(stopId)}/events${query}`,
     signal,
   )
 }

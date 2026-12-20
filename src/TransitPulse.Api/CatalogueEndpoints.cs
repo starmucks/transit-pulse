@@ -22,6 +22,10 @@ public static class CatalogueEndpoints
             .WithName("ListRouteShapes")
             .WithSummary("Lists distinct shapes of a route in the feed's active GTFS snapshot.");
 
+        v1.MapGet("/feeds/{feedId}/routes/{routeId}/stops", ListRouteStopsAsync)
+            .WithName("ListRouteStops")
+            .WithSummary("Lists boarding stops of a route in the feed's active GTFS snapshot.");
+
         return app;
     }
 
@@ -53,6 +57,18 @@ public static class CatalogueEndpoints
         }
 
         return TypedResults.Ok(result.Shapes.Select(ToResponse).ToArray());
+    }
+
+    private static async Task<IResult> ListRouteStopsAsync(
+        string feedId, string routeId, GtfsCatalogueCache catalogue, CancellationToken cancellationToken)
+    {
+        var result = await catalogue.GetRouteStopsAsync(feedId, routeId, cancellationToken);
+        if (result is null || !result.RouteFound)
+        {
+            return TypedResults.NotFound();
+        }
+
+        return TypedResults.Ok(result.StopIds.ToArray());
     }
 
     private static RouteResponse ToResponse(GtfsRoute route) =>

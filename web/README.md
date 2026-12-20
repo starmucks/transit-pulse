@@ -20,18 +20,30 @@ uses the same HTTP proxy as the map. It requires no telemetry backend.
 
 The map includes:
 
-- GTFS stop markers open a card with upcoming GTFS calls and supported Helsinki
-  next-stop forecasts, labelled by source and update time. The card lists recent
-  observed arrivals and departures in its own section. Both sections refresh while open.
+- GTFS stop markers open a card with the next three upcoming GTFS calls and
+  next-stop forecasts for Helsinki, Bergen and Boston, labelled by source and update time.
+  Each nearby vehicle, arrival and observed event shows the vehicle id first and the
+  route after it. The vehicle id opens that vehicle, eases the camera to it and
+  highlights the marker the same way a map click does; the route opens route mode.
+  An arrival keeps only the route when no nearby live vehicle is still serving that
+  trip. The card also lists the last three observed arrivals and departures.
+  Both sections refresh while open.
   When a live forecast expires, its matching timetable entry becomes visible if it is still upcoming.
-  Clicking a stop eases the camera to that stop at a neighbourhood zoom.
-- Vehicle click opens the **vehicle card**. For Helsinki, it refreshes the
-  next-stop forecast every five seconds when the API model is enabled. It shows
-  the model version and update time, and reports when a fresh ETA is unavailable.
-  Clicking a vehicle eases the camera to that vehicle at a neighbourhood zoom.
-  From zoom 14 the map labels each marker with the same vehicle id as the card.
+  Clicking a stop highlights it on the map and eases the camera to that stop at a neighbourhood zoom.
+- Vehicle click opens the **vehicle card**. The heading is the mode icon, mode
+  name and vehicle id; below it the next scheduled stop from the live map payload
+  is named and highlighted on the map. After the vehicle leaves the stop, the
+  highlight moves to the following stop. The card refreshes the next-stop forecast
+  every five seconds when the API model is enabled. It shows the model version and
+  update time, and reports when a fresh ETA is unavailable.
+  Clicking a vehicle, including a vehicle id on the stop card, eases the camera to
+  that vehicle at a neighbourhood zoom and keeps the point clear of the side panel.
+  The selected marker keeps its delay colour and gains a gold ring, the same
+  highlight colour as the next stop. From zoom 14 the map labels each marker
+  with the same vehicle id as the card.
 - A route link opens **route mode**: SignalR `Subscribe` with `routeId`,
-  optional shape polyline, and punctuality from
+  optional shape polyline, boarding stops of that route highlighted from
+  `GET /api/v1/feeds/{feed}/routes/{id}/stops`, and punctuality from
   `GET /api/v1/feeds/{feed}/routes/{id}/punctuality`.
 - Loading / empty / error copy in the panels (no silent failure).
 
@@ -44,8 +56,10 @@ plus a three-city comparison table on the map when no stop/route panel is open.
 
 Stage 5.6: the incident layer and operator panel share the selected city's active
 incidents from `GET /api/v1/feeds/{feed}/incidents`, refreshed every 30 seconds
-while the page is visible. Click a purple marker for details or open **Incidents**
-and select a row to centre the map on that corridor.
+while the page is visible. Click a purple marker or a row in **Incidents** to open
+the corridor, ease the camera to it beside the panel, and show the title, delay
+summary and status in the selected language. A Digitraffic announcement title stays
+in its original wording when Helsinki confirmation supplies one.
 
 Stage 3.8: open the app with `?bench=1` to sample source→map latency
 (`observedAt` → browser) on accepted SignalR updates. Method and numbers live in
