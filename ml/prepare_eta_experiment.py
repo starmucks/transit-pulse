@@ -26,6 +26,33 @@ WINDOWS = (
     ("boston-holdout", "mbta", "2026-12-02T13:15", "2026-12-02T13:55"),
     ("bergen-holdout", "entur-sky", "2026-12-02T08:15", "2026-12-02T08:55"),
 )
+# City training keeps the Helsinki v1 windows and the December 2 holdouts.
+# Boston's 15-minute week-3 slice is replaced by a full local-morning hour so
+# the same receive minutes are not counted twice. Bergen enters fit and tune.
+CITY_WINDOWS = (
+    ("helsinki-week1", "hsl", "2026-11-09T08:15", "2026-11-09T08:25"),
+    ("helsinki-week2", "hsl", "2026-11-17T08:15", "2026-11-17T08:25"),
+    ("helsinki-week3", "hsl", "2026-11-26T08:00", "2026-11-26T09:00"),
+    ("boston-fit-1117", "mbta", "2026-11-17T13:00", "2026-11-17T14:00"),
+    ("boston-fit-1118", "mbta", "2026-11-18T13:00", "2026-11-18T14:00"),
+    ("boston-fit-1120", "mbta", "2026-11-20T13:00", "2026-11-20T14:00"),
+    ("bergen-fit-1109", "entur-sky", "2026-11-09T08:00", "2026-11-09T09:00"),
+    ("bergen-fit-1117", "entur-sky", "2026-11-17T08:00", "2026-11-17T09:00"),
+    ("bergen-fit-1118", "entur-sky", "2026-11-18T08:00", "2026-11-18T09:00"),
+    ("bergen-fit-1119", "entur-sky", "2026-11-19T08:00", "2026-11-19T09:00"),
+    ("bergen-fit-1120", "entur-sky", "2026-11-20T08:00", "2026-11-20T09:00"),
+    ("boston-tune-1123", "mbta", "2026-11-23T13:00", "2026-11-23T14:00"),
+    ("boston-tune-1124", "mbta", "2026-11-24T13:00", "2026-11-24T14:00"),
+    ("bergen-tune-1124", "entur-sky", "2026-11-24T08:00", "2026-11-24T09:00"),
+    ("bergen-tune-1126", "entur-sky", "2026-11-26T08:00", "2026-11-26T09:00"),
+    ("helsinki-holdout", "hsl", "2026-12-02T08:15", "2026-12-02T08:35"),
+    ("boston-holdout", "mbta", "2026-12-02T13:15", "2026-12-02T13:55"),
+    ("boston-holdout-1201", "mbta", "2026-12-01T13:00", "2026-12-01T14:00"),
+    ("boston-holdout-1204", "mbta", "2026-12-04T13:00", "2026-12-04T14:00"),
+    ("bergen-holdout", "entur-sky", "2026-12-02T08:15", "2026-12-02T08:55"),
+    ("bergen-holdout-1201", "entur-sky", "2026-12-01T08:00", "2026-12-01T09:00"),
+)
+TRAIN_CITIES = ("hsl", "mbta", "entur-sky")
 
 
 def choose_gtfs(root, feed, first, last, hsl_snapshots):
@@ -42,7 +69,7 @@ def choose_gtfs(root, feed, first, last, hsl_snapshots):
     return snapshot
 
 
-def prepare(root, coverage_path, inventory, output):
+def prepare(root, coverage_path, inventory, output, city_training=False):
     frozen_path = Path(__file__).with_name("hsl_evaluation_split.json")
     splits = load_splits(load_json(frozen_path), inventory)
     report_bytes = coverage_path.read_bytes()
@@ -51,7 +78,8 @@ def prepare(root, coverage_path, inventory, output):
     grid = coverage_grid(report_bytes.decode("utf-8-sig").replace("\r\n", "\n"))
     hsl_snapshots, _ = schedule_index(root)
     windows = {}
-    for name, feed, from_text, to_text in WINDOWS:
+    selected = CITY_WINDOWS if city_training else WINDOWS
+    for name, feed, from_text, to_text in selected:
         start, end = (timestamp(value + "+00:00") for value in (from_text, to_text))
         warmup = timedelta(minutes=30 if name == "helsinki-week3" else 15)
         first, last = start - warmup, end + timedelta(minutes=30)
@@ -71,6 +99,9 @@ def prepare(root, coverage_path, inventory, output):
         replay = {f"{window['feed']}_pilot": window["pilot"]}
         (output / f"{name}.json").write_text(json.dumps(replay, indent=2) + "\n", encoding="utf-8")
     plan = {"coverage_report_sha256": inventory["coverage_report_sha256"], "windows": windows}
+    if city_training:
+        plan["version"] = "eta-lgbm-v2"
+        plan["train_cities"] = list(TRAIN_CITIES)
     (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
 
 
@@ -80,5 +111,6 @@ if __name__ == "__main__":
     parser.add_argument("coverage", type=Path)
     parser.add_argument("inventory", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--cities", action="store_true", help="train Helsinki, Boston and Bergen together")
     args = parser.parse_args()
-    prepare(args.archive_home, args.coverage, load_json(args.inventory), args.output)
+    prepare(args.archive_home, args.coverage, load_json(args.inventory), args.output, args.cities)

@@ -12,6 +12,7 @@ from evaluate_hsl_baselines import horizon, load_json, sha256
 
 
 VERSION = "eta-lgbm-v1"
+CITY_VERSION = "eta-lgbm-v2"
 METHODS = ("model", "schedule_plus_delay", "official")
 CANDIDATES = ((15, 100), (15, 250), (31, 100), (31, 250))
 PARAMETERS = {
@@ -20,10 +21,20 @@ PARAMETERS = {
 }
 
 
+def experiment_version(plan):
+    cities = plan.get("train_cities")
+    if cities is None:
+        return VERSION, None
+    if tuple(cities) != ("hsl", "mbta", "entur-sky") or plan.get("version") != CITY_VERSION:
+        raise ValueError("City training must name eta-lgbm-v2 and all three feeds")
+    return CITY_VERSION, frozenset(cities)
+
+
 def load_experiment(plan, datasets, fields):
     partitions = defaultdict(list)
     manifests = {}
     trip_roles = {}
+    _, train_cities = experiment_version(plan)
     for window, inputs in plan["windows"].items():
         root = datasets / window
         summary = load_json(root / "data-summary.json")
@@ -33,7 +44,9 @@ def load_experiment(plan, datasets, fields):
         manifests[window] = summary
         for row in rows(dataset):
             feed, role = row["feedId"], row["role"]
-            if feed != inputs["feed"] or (feed == "entur-sky" and role != "holdout"):
+            held_out = train_cities is None and feed == "entur-sky" and role != "holdout"
+            unknown_city = train_cities is not None and feed not in train_cities
+            if feed != inputs["feed"] or held_out or unknown_city:
                 raise ValueError("Held-out city leakage or inconsistent feed")
             if role not in ("fit", "tune", "holdout") or row["features"].keys() != fields.keys():
                 raise ValueError("Incompatible experiment role or feature schema")
@@ -102,6 +115,7 @@ def comparison(predictions):
             for index, name in enumerate(METHODS)
         },
         "paired": {name: accuracy([row[index] for row in paired]) for index, name in enumerate(METHODS)},
+        "model_all": accuracy([row[0] for row in predictions if row[0] is not None]),
         "model_schedule_pair": {
             name: accuracy([row[index] for row in scheduled_pairs]) for index, name in enumerate(METHODS[:2])
         },
@@ -140,6 +154,7 @@ def main():
     if plan["coverage_report_sha256"] != load_json(frozen_path)["coverage_report_sha256"]:
         raise ValueError("The plan does not match the frozen evaluation split")
     features = schema["features"]
+    version, train_cities = experiment_version(plan)
     partitions, manifests = load_experiment(plan, args.datasets, features)
     model, estimates, trials, chosen, versions = fit_and_select(
         partitions["fit"], partitions["tune"], partitions["holdout"], features
@@ -152,7 +167,7 @@ def main():
     model.save_model(model_path)
     (args.output / "feature-schema.json").write_bytes(schema_path.read_bytes())
     write_json(args.output / "training-manifest.json", {
-        "version": VERSION,
+        "version": version,
         "feature_schema_sha256": sha256(schema_path),
         "frozen_split_sha256": sha256(frozen_path),
         "model_sha256": sha256(model_path),
@@ -164,11 +179,11 @@ def main():
         "window_manifests": manifests,
     })
     write_json(args.output / "evaluation.json", {
-        "version": VERSION,
+        "version": version,
         "counts": {role: len(partitions[role]) for role in ("fit", "tune", "holdout")},
         "tuning": trials,
         "selected": chosen,
-        "held_out_city": "entur-sky",
+        "held_out_city": None if train_cities else "entur-sky",
         "holdout": holdout,
     })
 

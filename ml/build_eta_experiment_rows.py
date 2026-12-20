@@ -109,7 +109,7 @@ def verify_replay(window, replay_summary):
         raise ValueError("The replay uses a different GTFS snapshot")
 
 
-def build(root, inventory, window, replay, output):
+def build(root, inventory, window, replay, output, train_cities=None):
     splits = load_splits(load_json(Path(__file__).with_name("hsl_evaluation_split.json")), inventory)
     feed, pilot = window["feed"], window["pilot"]
     verify_replay(window, load_json(replay / "replay-summary.json"))
@@ -155,7 +155,7 @@ def build(root, inventory, window, replay, output):
             if role is None:
                 roles["excluded_by_split"] += 1
                 continue
-            if feed == "entur-sky" and role != "holdout":
+            if feed == "entur-sky" and role != "holdout" and (train_cities is None or feed not in train_cities):
                 raise ValueError("The held-out city cannot contribute development rows")
             split = splits["holdout_candidate" if role == "holdout" else "train_candidate"]
             prediction = official(decision, key, split) if key in targets else None
@@ -188,5 +188,9 @@ if __name__ == "__main__":
     parser.add_argument("replays", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    window = load_json(args.plan)["windows"][args.window]
-    build(args.archive_home, load_json(args.inventory), window, args.replays / args.window, args.output / args.window)
+    plan = load_json(args.plan)
+    window = plan["windows"][args.window]
+    build(
+        args.archive_home, load_json(args.inventory), window, args.replays / args.window, args.output / args.window,
+        plan.get("train_cities"),
+    )

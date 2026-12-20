@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 from build_eta_experiment_rows import training_role, transport_mode
 from evaluation_split import Split
 from official_eta import entur_versions, unique_call, versioned_lookup
-from train_eta_model import comparison, evaluate, schedule_baseline
+from prepare_eta_experiment import CITY_WINDOWS, WINDOWS
+from train_eta_model import comparison, evaluate, experiment_version, schedule_baseline
 
 
 UTC = timezone.utc
@@ -78,6 +79,7 @@ class PairedMetricsTests(unittest.TestCase):
         metrics = comparison([(10, 20, 75), (20, 10, None), (120, None, 10)])
         self.assertEqual({"model": 3, "schedule_plus_delay": 2, "official": 2}, metrics["available"])
         self.assertEqual(1, metrics["paired"]["model"]["samples"])
+        self.assertEqual(3, metrics["model_all"]["samples"])
         self.assertEqual(10, metrics["paired"]["model"]["mae_seconds"])
         self.assertEqual(0, metrics["paired"]["official"]["share_within_one_minute"])
         self.assertEqual(2, metrics["model_schedule_pair"]["model"]["samples"])
@@ -89,6 +91,28 @@ class PairedMetricsTests(unittest.TestCase):
         self.assertEqual(1, groups["city/hsl/mode/bus"]["paired"]["model"]["samples"])
         self.assertEqual(50, groups["horizon/2–5 min"]["paired"]["official"]["mae_seconds"])
         self.assertIsNone(schedule_baseline({**features, "current_delay_s": None}))
+
+
+class CityExperimentTests(unittest.TestCase):
+    def test_city_windows_keep_v1_helsinki_bounds_and_drop_the_short_boston_slice(self):
+        v1 = {name: (feed, start, end) for name, feed, start, end in WINDOWS}
+        city = {name: (feed, start, end) for name, feed, start, end in CITY_WINDOWS}
+        for name in ("helsinki-week1", "helsinki-week2", "helsinki-week3", "helsinki-holdout", "boston-holdout", "bergen-holdout"):
+            self.assertEqual(v1[name], city[name])
+        self.assertNotIn("boston-week3", city)
+        self.assertEqual(("mbta", "2026-11-23T13:00", "2026-11-23T14:00"), city["boston-tune-1123"])
+        self.assertNotIn("boston-tune-1126", city)
+        self.assertNotIn("boston-tune-1127", city)
+        self.assertTrue(any(feed == "entur-sky" and start < "2026-11-21" for feed, start, _ in city.values()))
+
+    def test_city_training_requires_the_v2_plan_and_all_three_feeds(self):
+        self.assertEqual(("eta-lgbm-v1", None), experiment_version({}))
+        self.assertEqual(
+            ("eta-lgbm-v2", frozenset({"hsl", "mbta", "entur-sky"})),
+            experiment_version({"version": "eta-lgbm-v2", "train_cities": ["hsl", "mbta", "entur-sky"]}),
+        )
+        with self.assertRaises(ValueError):
+            experiment_version({"version": "eta-lgbm-v2", "train_cities": ["hsl", "mbta"]})
 
 
 if __name__ == "__main__":

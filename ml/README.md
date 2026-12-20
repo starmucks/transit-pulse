@@ -133,7 +133,25 @@ complete trip version received through Bergen SIRI ET. Bergen versions expire
 after three minutes. The model, schedule plus delay and official forecast are
 scored together only where all three are present. `evaluation.json` reports
 availability on all eligible rows, alongside MAE and the share under 60 seconds
-of absolute error by city, mode and horizon.
+of absolute error by city, mode and horizon. `model_all` scores the model on
+every labeled holdout row, including rows where a baseline is missing.
+
+## Train the three-city model
+
+`eta-lgbm-v1` remains the published Helsinki experiment. A separate plan trains
+`eta-lgbm-v2` on the same frozen split, with Boston and Bergen development hours
+added and Bergen no longer reserved as a held-out city. Pass `--cities` to the
+planner, then reuse the replay and training commands above with the new plan.
+The December 2 holdouts stay in place, and December 1 plus December 4 add
+Boston and Bergen evaluation hours where the archive coverage is complete.
+Boston tuning uses November 23 and 24. November 26 is Thanksgiving in the
+United States, and the November 27 replay still has about half as many
+arrivals as the earlier weekday mornings. Bergen labels use the Processor's
+Entur stop gap of 60 seconds; Helsinki and Boston keep the 30-second default.
+
+```powershell
+python ml/prepare_eta_experiment.py $archiveHome $coverageReport $inventory "$work/plan" --cities
+```
 
 `model.txt` is the native LightGBM model. It emits seconds to arrival, floored at
 zero by the evaluator. Save it with `feature-schema.json` and `training-manifest.json`,
