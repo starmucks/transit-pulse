@@ -132,6 +132,10 @@ public sealed class IncidentEndpointsTests
         public Task<RouteShapesResult?> ListRouteShapesAsync(
             int snapshotId, string routeId, CancellationToken cancellationToken) =>
             Task.FromResult<RouteShapesResult?>(new RouteShapesResult(false, []));
+
+        public Task<RouteStopsResult?> ListRouteStopsAsync(
+            int snapshotId, string routeId, CancellationToken cancellationToken) =>
+            Task.FromResult<RouteStopsResult?>(new RouteStopsResult(false, []));
     }
 
     private sealed class FakeIncidents : IIncidentReader

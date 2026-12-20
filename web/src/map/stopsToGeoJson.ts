@@ -39,3 +39,38 @@ export function stopsToGeoJson(stops: readonly StopDto[]): StopFeatureCollection
   }
   return { type: 'FeatureCollection', features }
 }
+
+/**
+ * Highlight points for known catalogue stops. Missing ids are skipped so a stale
+ * next-stop hash cannot draw a phantom marker.
+ */
+export function stopsByIdToGeoJson(
+  stopIds: readonly string[],
+  stops: ReadonlyMap<string, StopDto>,
+): StopFeatureCollection {
+  const features: StopFeatureCollection['features'] = []
+  const seen = new Set<string>()
+  for (const stopId of stopIds) {
+    if (seen.has(stopId)) {
+      continue
+    }
+    seen.add(stopId)
+    const stop = stops.get(stopId)
+    if (!stop) {
+      continue
+    }
+    features.push({
+      type: 'Feature',
+      id: mapFeatureId(`stop:${stop.stopId}`),
+      properties: {
+        stopId: stop.stopId,
+        name: stop.name,
+      },
+      geometry: {
+        type: 'Point',
+        coordinates: [stop.lon, stop.lat],
+      },
+    })
+  }
+  return { type: 'FeatureCollection', features }
+}

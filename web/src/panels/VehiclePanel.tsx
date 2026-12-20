@@ -26,7 +26,7 @@ export function VehiclePanel({ feedId, vehicle, mode, stops, onClose, onOpenRout
   const query = useQuery({
     queryKey: ['vehicle-eta', feedId, vehicleId, tripId],
     queryFn: ({ signal }) => fetchVehicleEta(feedId, vehicleId, signal),
-    enabled: feedId === 'hsl' && tripId !== null,
+    enabled: tripId !== null,
     staleTime: 0,
     gcTime: 0,
     refetchInterval: 5_000,
@@ -43,22 +43,24 @@ export function VehiclePanel({ feedId, vehicle, mode, stops, onClose, onOpenRout
   const forecast = !query.isError && eta && eta.tripId === tripId && expiredUpdate !== updatedAt
     ? eta
     : null
-  const stop = forecast && (stops.get(forecast.stopId)?.name ?? forecast.stopId)
+  const nextStopId = vehicle.nextStopId ?? forecast?.stopId ?? null
+  const stop = nextStopId ? (stops.get(nextStopId)?.name ?? nextStopId) : null
 
   return (
-    <aside className="side-panel" aria-label={t('vehicle.kicker', { id: vehicleId })}>
+    <aside className="side-panel" aria-label={`${t(`mode.${mode}` as MessageKey)} ${vehicleId}`}>
       <header className="side-panel-header">
         <div>
-          <p className="side-panel-kicker">{t('vehicle.kicker', { id: vehicleId })}</p>
-          <p className="vehicle-mode">
+          <h2 className="vehicle-identity">
             <span
               className="mode-glyph"
               aria-hidden
               dangerouslySetInnerHTML={{ __html: modeGlyphSvg(mode) }}
             />
-            {t(`mode.${mode}` as MessageKey)}
-          </p>
-          <h2 className="side-panel-title">{stop ?? t('vehicle.nextStop')}</h2>
+            <span>{t(`mode.${mode}` as MessageKey)}</span>
+            <span>{vehicleId}</span>
+          </h2>
+          <p className="side-panel-kicker">{t('vehicle.nextStop')}</p>
+          <p className="side-panel-title">{stop ?? '—'}</p>
           <p className="side-panel-meta">
             {t('vehicle.positionAt', {
               time: formatClock(vehicle.observedAt, locale),

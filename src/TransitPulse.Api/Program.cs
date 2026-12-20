@@ -72,6 +72,7 @@ app.MapGet("/api/v1/map/activity", (MapDeltaMetrics metrics, MapSubscriptionRegi
 app.MapCatalogueEndpoints();
 app.MapRealtimeEndpoints();
 app.MapRouteLiveVehiclesEndpoints();
+app.MapMapVehicleEndpoints();
 app.MapFeedSnapshotEndpoints();
 app.MapIncidentEndpoints();
 app.MapDemoSourceEndpoints();

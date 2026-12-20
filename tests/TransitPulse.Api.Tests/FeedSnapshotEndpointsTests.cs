@@ -101,6 +101,10 @@ public sealed class FeedSnapshotEndpointsTests
         public Task<RouteShapesResult?> ListRouteShapesAsync(
             int snapshotId, string routeId, CancellationToken cancellationToken) =>
             Task.FromResult<RouteShapesResult?>(new RouteShapesResult(false, []));
+
+        public Task<RouteStopsResult?> ListRouteStopsAsync(
+            int snapshotId, string routeId, CancellationToken cancellationToken) =>
+            Task.FromResult<RouteStopsResult?>(new RouteStopsResult(false, []));
     }
 
     private sealed class FakeViewport : IVehicleViewportReader
@@ -118,5 +122,8 @@ public sealed class FeedSnapshotEndpointsTests
             Calls.Add((feedId, box, routeId, limit));
             return Task.FromResult(Vehicles);
         }
+
+        public Task<MapVehicle?> FindAsync(string feedId, string vehicleId, CancellationToken cancellationToken) =>
+            Task.FromResult(Vehicles.FirstOrDefault(vehicle => vehicle.VehicleId == vehicleId));
     }
 }

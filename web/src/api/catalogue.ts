@@ -24,3 +24,15 @@ export function fetchRouteShapes(
     signal,
   )
 }
+
+/** Lists boarding-stop ids served by one route. */
+export function fetchRouteStops(
+  feedId: string,
+  routeId: string,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  return fetchJson(
+    `/api/v1/feeds/${encodeURIComponent(feedId)}/routes/${encodeURIComponent(routeId)}/stops`,
+    signal,
+  )
+}

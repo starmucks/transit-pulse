@@ -207,6 +207,10 @@ public sealed class MapDeltaTickerTests
         public Task<RouteShapesResult?> ListRouteShapesAsync(
             int snapshotId, string routeId, CancellationToken cancellationToken) =>
             Task.FromResult<RouteShapesResult?>(new RouteShapesResult(false, []));
+
+        public Task<RouteStopsResult?> ListRouteStopsAsync(
+            int snapshotId, string routeId, CancellationToken cancellationToken) =>
+            Task.FromResult<RouteStopsResult?>(new RouteStopsResult(false, []));
     }
 
     private sealed class FixedViewport(IReadOnlyList<MapVehicle> vehicles) : IVehicleViewportReader
@@ -223,6 +227,9 @@ public sealed class MapDeltaTickerTests
             OnListed?.Invoke();
             return Task.FromResult(vehicles);
         }
+
+        public Task<MapVehicle?> FindAsync(string feedId, string vehicleId, CancellationToken cancellationToken) =>
+            Task.FromResult(vehicles.FirstOrDefault(vehicle => vehicle.VehicleId == vehicleId));
     }
 
     private sealed class RecordingHubContext : IHubContext<VehicleMapHub>

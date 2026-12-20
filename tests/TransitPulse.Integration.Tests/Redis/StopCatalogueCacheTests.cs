@@ -66,5 +66,8 @@ public sealed class StopCatalogueCacheTests(RedisFixture redis) : IClassFixture<
 
         public Task<RouteShapesResult?> ListRouteShapesAsync(
             int snapshotId, string routeId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<RouteStopsResult?> ListRouteStopsAsync(
+            int snapshotId, string routeId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

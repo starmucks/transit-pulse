@@ -168,6 +168,10 @@ public sealed class RealtimeEndpointsTests
         public Task<RouteShapesResult?> ListRouteShapesAsync(
             int snapshotId, string routeId, CancellationToken cancellationToken) =>
             Task.FromResult<RouteShapesResult?>(new RouteShapesResult(false, []));
+
+        public Task<RouteStopsResult?> ListRouteStopsAsync(
+            int snapshotId, string routeId, CancellationToken cancellationToken) =>
+            Task.FromResult<RouteStopsResult?>(new RouteStopsResult(false, []));
     }
 
     private sealed class FakeStopEvents : IStopEventReader

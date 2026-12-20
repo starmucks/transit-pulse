@@ -126,6 +126,11 @@ export type MessageKey =
   | 'incidents.digitraffic'
   | 'incidents.status.confirmed'
   | 'incidents.status.unconfirmed'
+  | 'incidents.status.candidate'
+  | 'incidents.corridorTitle'
+  | 'incidents.corridorSummary'
+  | 'vehicle.lookingUp'
+  | 'vehicle.missing'
   | 'status.back'
   | 'status.title'
   | 'status.apiHealth'
@@ -285,6 +290,11 @@ const en: Dictionary = {
   'incidents.digitraffic': 'Digitraffic message',
   'incidents.status.confirmed': 'confirmed',
   'incidents.status.unconfirmed': 'unconfirmed',
+  'incidents.status.candidate': 'candidate',
+  'incidents.corridorTitle': 'Delay on routes {routes}',
+  'incidents.corridorSummary': 'Mean delay {delay} s across {count} routes.',
+  'vehicle.lookingUp': 'Looking up this vehicle…',
+  'vehicle.missing': 'This vehicle is not on the live map right now.',
   'status.back': '← Back to map',
   'status.title': 'Service status',
   'status.apiHealth': 'API health',
@@ -444,6 +454,11 @@ const ru: Dictionary = {
   'incidents.digitraffic': 'Сообщение Digitraffic',
   'incidents.status.confirmed': 'подтверждён',
   'incidents.status.unconfirmed': 'не подтверждён',
+  'incidents.status.candidate': 'кандидат',
+  'incidents.corridorTitle': 'Задержка на маршрутах {routes}',
+  'incidents.corridorSummary': 'Среднее опоздание {delay} с на {count} маршрутах.',
+  'vehicle.lookingUp': 'Ищем этот транспорт…',
+  'vehicle.missing': 'Этого транспорта сейчас нет на живой карте.',
   'status.back': '← К карте',
   'status.title': 'Статус сервиса',
   'status.apiHealth': 'Состояние API',

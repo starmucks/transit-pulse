@@ -371,6 +371,22 @@ body,
   color: var(--ink);
 }
 
+.vehicle-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.vehicle-identity + .side-panel-kicker {
+  margin-top: 0.55rem;
+}
+
 .side-panel-title {
   margin: 0.2rem 0 0;
   font-family: var(--font-display);
@@ -469,6 +485,28 @@ body,
   justify-content: space-between;
   gap: 0.75rem;
   font-size: 0.82rem;
+}
+
+.event-ids {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.event-vehicle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+}
+
+button.event-vehicle {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
 }
 
 .event-route {

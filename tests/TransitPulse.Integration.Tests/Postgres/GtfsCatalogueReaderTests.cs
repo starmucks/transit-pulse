@@ -61,6 +61,29 @@ public sealed class GtfsCatalogueReaderTests(PostgresFixture postgres) : IClassF
     }
 
     [Fact]
+    public async Task Route_stops_return_boarding_stops_for_tram_9()
+    {
+        var reader = new GtfsCatalogueReader(await ImportTram9Async());
+
+        var result = await reader.ListRouteStopsAsync("hsl", "1009", Ct);
+
+        Assert.True(result!.RouteFound);
+        Assert.Contains("1020453", result.StopIds);
+        Assert.Equal(result.StopIds.Order(StringComparer.Ordinal), result.StopIds);
+    }
+
+    [Fact]
+    public async Task Unknown_route_is_reported_without_stops()
+    {
+        var reader = new GtfsCatalogueReader(await ImportTram9Async());
+
+        var result = await reader.ListRouteStopsAsync("hsl", "no-such-route", Ct);
+
+        Assert.False(result!.RouteFound);
+        Assert.Empty(result.StopIds);
+    }
+
+    [Fact]
     public async Task Unknown_route_is_reported_without_shapes()
     {
         var reader = new GtfsCatalogueReader(await ImportTram9Async());
@@ -80,6 +103,7 @@ public sealed class GtfsCatalogueReaderTests(PostgresFixture postgres) : IClassF
         Assert.Null(await reader.ListRoutesAsync("hsl", Ct));
         Assert.Null(await reader.ListStopsAsync("hsl", Ct));
         Assert.Null(await reader.ListRouteShapesAsync("hsl", "1009", Ct));
+        Assert.Null(await reader.ListRouteStopsAsync("hsl", "1009", Ct));
     }
 
     [Fact]
@@ -96,6 +120,7 @@ public sealed class GtfsCatalogueReaderTests(PostgresFixture postgres) : IClassF
         Assert.Null(await reader.ListRoutesAsync(snapshotId: 1_000_000, Ct));
         Assert.Null(await reader.ListStopsAsync(snapshotId: 1_000_000, Ct));
         Assert.Null(await reader.ListRouteShapesAsync(snapshotId: 1_000_000, "1009", Ct));
+        Assert.Null(await reader.ListRouteStopsAsync(snapshotId: 1_000_000, "1009", Ct));
     }
 
     [Fact]

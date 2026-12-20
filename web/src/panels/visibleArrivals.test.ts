@@ -5,7 +5,7 @@ import { visibleArrivals } from './visibleArrivals'
 const start = Date.parse('2026-12-09T12:00:00Z')
 const time = (seconds: number) => new Date(start + seconds * 1_000).toISOString()
 const forecast: StopArrival = {
-  tripId: 'trip', serviceDate: '2026-12-09', stopSequence: 4, routeId: '71', routeLabel: '71',
+  tripId: 'trip', serviceDate: '2026-12-09', stopSequence: 4, routeId: '71', routeLabel: '71', vehicleId: 'tram-1',
   arrivalAt: time(40), source: 'transitPulse', updatedAt: time(0), validUntil: time(20),
   modelVersion: 'eta-lgbm-v1', scheduleFallback: { arrivalAt: time(70), updatedAt: time(-3600) },
 }
