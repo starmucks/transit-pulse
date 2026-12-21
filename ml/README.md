@@ -193,5 +193,6 @@ $env:ETA_QUALITY_REPLAY_REPORT = Join-Path $PWD 'artifacts/eta-quality-report.js
 dotnet test --project tests/TransitPulse.Integration.Tests -c Release -- --filter-class '*EtaQualityReplayTests'
 ```
 
-The [map replay](../web/README.md#helsinki-eta-replay) uses a single matching
-case from these exports to show the recorded forecast and subsequent arrival.
+The [map replay](../web/README.md#helsinki-eta-replay) plays one archived
+Helsinki bus trip from `ml/build_helsinki_bus_story.py`. The fixture keeps the
+route shape, trip stops, archived positions and the journal lines for that trip.

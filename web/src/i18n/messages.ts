@@ -6,7 +6,6 @@ export type MessageKey =
   | 'lang.en'
   | 'lang.switcher'
   | 'controls.map'
-  | 'controls.source'
   | 'controls.modes'
   | 'city.hsl'
   | 'city.entur-sky'
@@ -14,9 +13,7 @@ export type MessageKey =
   | 'tagline.route'
   | 'tagline.stop'
   | 'btn.incidents'
-  | 'btn.live'
   | 'btn.replay'
-  | 'btn.etaReplay'
   | 'btn.status'
   | 'legend.title'
   | 'legend.hint'
@@ -41,11 +38,6 @@ export type MessageKey =
   | 'status.vehicles'
   | 'status.stopsLoading'
   | 'status.stopsFailed'
-  | 'source.switching'
-  | 'source.replayComplete'
-  | 'source.replay'
-  | 'source.live'
-  | 'source.switchFailed'
   | 'delay.unknown'
   | 'delay.onTime'
   | 'delay.sec'
@@ -161,6 +153,23 @@ export type MessageKey =
   | 'eta.select'
   | 'eta.advance'
   | 'eta.holdout'
+  | 'eta.player'
+  | 'eta.journal'
+  | 'eta.play'
+  | 'eta.pause'
+  | 'eta.stepBack'
+  | 'eta.stepForward'
+  | 'eta.speed'
+  | 'eta.journalEmpty'
+  | 'eta.journalFilters'
+  | 'eta.journalFilteredEmpty'
+  | 'eta.complete'
+  | 'eta.kind.status'
+  | 'eta.kind.see'
+  | 'eta.kind.schedule'
+  | 'eta.kind.forecast'
+  | 'eta.kind.arrival'
+  | 'eta.kind.compare'
 
 type Dictionary = Record<MessageKey, string>
 
@@ -169,7 +178,6 @@ const en: Dictionary = {
   'lang.en': 'EN',
   'lang.switcher': 'Language',
   'controls.map': 'Map controls',
-  'controls.source': 'Data source',
   'controls.modes': 'Vehicle modes',
   'city.hsl': 'Helsinki',
   'city.entur-sky': 'Bergen',
@@ -177,9 +185,7 @@ const en: Dictionary = {
   'tagline.route': 'Route {routeId} · live vehicles + punctuality',
   'tagline.stop': 'Stop {name}',
   'btn.incidents': 'Incidents',
-  'btn.live': 'Live',
   'btn.replay': 'Replay',
-  'btn.etaReplay': 'ETA replay',
   'btn.status': 'Status ↗',
   'legend.title': 'Legend',
   'legend.hint': 'Click a row to show or hide',
@@ -205,11 +211,6 @@ const en: Dictionary = {
   'status.vehicles': '{count} vehicles on the map',
   'status.stopsLoading': 'Loading stops…',
   'status.stopsFailed': 'Stop catalogue failed to load',
-  'source.switching': 'switching source…',
-  'source.replayComplete': 'replay complete',
-  'source.replay': 'source: replay',
-  'source.live': 'source: live',
-  'source.switchFailed': 'Could not switch source',
   'delay.unknown': 'delay unknown',
   'delay.onTime': 'on time',
   'delay.sec': 's',
@@ -326,6 +327,23 @@ const en: Dictionary = {
   'eta.select': 'Select vehicle',
   'eta.advance': 'Advance to observed arrival',
   'eta.holdout': 'Holdout results',
+  'eta.player': 'Player',
+  'eta.journal': 'Journal',
+  'eta.play': 'Play',
+  'eta.pause': 'Pause',
+  'eta.stepBack': 'Step back',
+  'eta.stepForward': 'Step forward',
+  'eta.speed': 'Playback ×{speed}',
+  'eta.journalEmpty': 'The journal starts with the trip.',
+  'eta.journalFilters': 'Journal filters',
+  'eta.journalFilteredEmpty': 'No messages of the selected kinds.',
+  'eta.complete': 'Trip finished',
+  'eta.kind.status': 'Trip',
+  'eta.kind.see': 'Model inputs',
+  'eta.kind.schedule': 'Schedule + delay',
+  'eta.kind.forecast': 'Forecast',
+  'eta.kind.arrival': 'Arrival',
+  'eta.kind.compare': 'Comparison',
 }
 
 const ru: Dictionary = {
@@ -333,7 +351,6 @@ const ru: Dictionary = {
   'lang.en': 'EN',
   'lang.switcher': 'Язык',
   'controls.map': 'Управление картой',
-  'controls.source': 'Источник данных',
   'controls.modes': 'Виды транспорта',
   'city.hsl': 'Хельсинки',
   'city.entur-sky': 'Берген',
@@ -341,9 +358,7 @@ const ru: Dictionary = {
   'tagline.route': 'Маршрут {routeId} · транспорт и пунктуальность',
   'tagline.stop': 'Остановка {name}',
   'btn.incidents': 'Инциденты',
-  'btn.live': 'Онлайн',
   'btn.replay': 'Реплей',
-  'btn.etaReplay': 'Реплей ETA',
   'btn.status': 'Статус ↗',
   'legend.title': 'Легенда',
   'legend.hint': 'Нажмите строку, чтобы показать или скрыть',
@@ -369,11 +384,6 @@ const ru: Dictionary = {
   'status.vehicles': 'Транспорта на карте: {count}',
   'status.stopsLoading': 'Загрузка остановок…',
   'status.stopsFailed': 'Не удалось загрузить каталог остановок',
-  'source.switching': 'переключение источника…',
-  'source.replayComplete': 'реплей завершён',
-  'source.replay': 'источник: реплей',
-  'source.live': 'источник: онлайн',
-  'source.switchFailed': 'Не удалось переключить источник',
   'delay.unknown': 'опоздание неизвестно',
   'delay.onTime': 'вовремя',
   'delay.sec': 'с',
@@ -490,6 +500,23 @@ const ru: Dictionary = {
   'eta.select': 'Выбрать транспорт',
   'eta.advance': 'Дойти до фактического прибытия',
   'eta.holdout': 'Результаты holdout',
+  'eta.player': 'Проигрыватель',
+  'eta.journal': 'Журнал',
+  'eta.play': 'Пуск',
+  'eta.pause': 'Пауза',
+  'eta.stepBack': 'Шаг назад',
+  'eta.stepForward': 'Шаг вперёд',
+  'eta.speed': 'Проигрывание ×{speed}',
+  'eta.journalEmpty': 'Журнал начнётся вместе с рейсом.',
+  'eta.journalFilters': 'Фильтры журнала',
+  'eta.journalFilteredEmpty': 'Нет сообщений выбранных видов.',
+  'eta.complete': 'Рейс завершён',
+  'eta.kind.status': 'Рейс',
+  'eta.kind.see': 'Входы модели',
+  'eta.kind.schedule': 'Расписание + задержка',
+  'eta.kind.forecast': 'Прогноз',
+  'eta.kind.arrival': 'Прибытие',
+  'eta.kind.compare': 'Сравнение',
 }
 
 const tables: Record<Locale, Dictionary> = { en, ru }

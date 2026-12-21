@@ -10,12 +10,7 @@ import Map, {
 } from 'react-map-gl/maplibre'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { fetchRoutes, fetchRouteShapes, fetchRouteStops, fetchStops } from '../api/catalogue'
-import {
-  fetchDemoSource,
-  requestDemoSource,
-  stopEventsSinceForDemo,
-  type DemoSourceState,
-} from '../api/demoSource'
+import { fetchDemoSource, stopEventsSinceForDemo } from '../api/demoSource'
 import { formatClockWithUtcOffset } from '../api/format'
 import { fetchIncidents, fetchMapVehicle } from '../api/realtime'
 import type { IncidentDto, StopDto } from '../api/types'
@@ -36,6 +31,7 @@ import { DELAY_BANDS, type DelayBand } from './delayBand'
 import { filterVehiclesByDelay } from './filterVehiclesByDelay'
 import { filterVehiclesByMode } from './filterVehiclesByMode'
 import { filterVehiclesByRoute } from './filterVehiclesByRoute'
+import { nearestVehicleId } from './nearestVehicleHit'
 import { latestFeedUpdateMs, secondsUntilNextUpdate } from './nextUpdateCountdown'
 import { NO_CAMERA_PADDING, panelCameraPadding, type CameraPadding } from './panelCameraPadding'
 import { modeForRoute, modesInCatalogue, VEHICLE_MODES, withoutOmittedModes, type VehicleMode } from './routeMode'
@@ -230,21 +226,6 @@ export function LiveMap({
     retry: false,
   })
   const demoSource = demoSourceQuery.data
-  const demoSwitchEnabled = demoSource !== null && demoSource !== undefined
-  const demoSwitching = demoSource?.status === 'switching'
-  const [demoSwitchError, setDemoSwitchError] = useState<string | null>(null)
-
-  const onDemoSource = useCallback(async (mode: 'live' | 'replay') => {
-    setDemoSwitchError(null)
-    try {
-      const next = await requestDemoSource(mode)
-      await demoSourceQuery.refetch()
-      return next
-    } catch (error) {
-      setDemoSwitchError(error instanceof Error ? error.message : t('source.switchFailed'))
-      return null
-    }
-  }, [demoSourceQuery, t])
   const incidents = incidentsQuery.data ?? NO_INCIDENTS
   const selectedIncidentKey = selection?.kind === 'incidents' ? selection.incidentKey : undefined
   const selectedIncident = useMemo(
@@ -311,12 +292,13 @@ export function LiveMap({
     focusedSelection.current = key
 
     const rendered = renderedSelectionPoint(map, selection)
-    cameraPadded.current = true
+    const vehicleFocus = selection?.kind === 'vehicle'
+    cameraPadded.current = !vehicleFocus
     map.easeTo({
       center: rendered ?? [lon, lat],
       zoom: Math.max(map.getZoom(), FOCUS_ZOOM),
       duration: FOCUS_DURATION_MS,
-      padding: sidePanelPadding(map),
+      padding: vehicleFocus ? NO_CAMERA_PADDING : sidePanelPadding(map),
       essential: true,
     })
   }, [selection, selectedVehicle])
@@ -470,11 +452,13 @@ export function LiveMap({
         return
       }
 
-      const vehicleHit = event.features?.find(
-        (feature) => feature.layer?.id === HIT_LAYER_ID || feature.layer?.id === ICON_LAYER_ID,
+      const vehicleId = nearestVehicleId(
+        event.features ?? [],
+        event.point,
+        (lngLat) => event.target.project(lngLat),
+        [HIT_LAYER_ID, ICON_LAYER_ID],
       )
-      const vehicleId = vehicleHit?.properties?.vehicleId
-      if (typeof vehicleId === 'string') {
+      if (vehicleId) {
         openVehicle(vehicleId)
         return
       }
@@ -721,30 +705,7 @@ export function LiveMap({
           >
             {t('btn.incidents')}
           </button>
-          {demoSwitchEnabled ? (
-            <span className="source-switcher" role="group" aria-label={t('controls.source')}>
-              <button
-                type="button"
-                className={demoSourceSelected(demoSource, 'live') ? 'city-switcher-btn is-selected' : 'city-switcher-btn'}
-                aria-pressed={demoSourceSelected(demoSource, 'live')}
-                disabled={demoSwitching}
-                onClick={() => void onDemoSource('live')}
-              >
-                {t('btn.live')}
-              </button>
-              <button
-                type="button"
-                className={demoSourceSelected(demoSource, 'replay') ? 'city-switcher-btn is-selected' : 'city-switcher-btn'}
-                aria-pressed={demoSourceSelected(demoSource, 'replay')}
-                disabled={demoSwitching}
-                onClick={() => void onDemoSource('replay')}
-              >
-                {t('btn.replay')}
-              </button>
-            </span>
-          ) : (
-            <a className="city-switcher-btn" href="?replay=eta">{t('btn.etaReplay')}</a>
-          )}
+          <a className="city-switcher-btn" href="?replay=eta">{t('btn.replay')}</a>
           <a className="city-switcher-btn" href="/status" target="_blank" rel="noopener">{t('btn.status')}</a>
           <LanguageSwitcher />
         </div>
@@ -759,8 +720,6 @@ export function LiveMap({
             stopsQuery,
             routeId !== null,
           )}
-          {demoSwitchEnabled ? ` · ${demoSourceLabel(t, demoSource)}` : ''}
-          {demoSwitchError ? ` · ${demoSwitchError}` : ''}
         </p>
       </header>
 
@@ -940,40 +899,6 @@ function ModeGlyph({ mode }: { mode: VehicleMode }) {
       dangerouslySetInnerHTML={{ __html: modeGlyphSvg(mode) }}
     />
   )
-}
-
-function demoSourceSelected(state: DemoSourceState | null | undefined, mode: 'live' | 'replay'): boolean {
-  if (!state) {
-    return false
-  }
-  if (state.status === 'replay-complete') {
-    return mode === 'replay'
-  }
-  if (state.status === 'switching') {
-    return state.mode === mode
-  }
-  return state.status === mode || state.mode === mode
-}
-
-function demoSourceLabel(
-  t: (key: MessageKey, vars?: Record<string, string | number>) => string,
-  state: DemoSourceState | null | undefined,
-): string {
-  if (!state) {
-    return ''
-  }
-  switch (state.status) {
-    case 'switching':
-      return t('source.switching')
-    case 'replay-complete':
-      return t('source.replayComplete')
-    case 'replay':
-      return t('source.replay')
-    case 'live':
-      return t('source.live')
-    default:
-      return `${t('controls.source')}: ${state.status}`
-  }
 }
 
 function incidentKey(incident: IncidentDto): string {
