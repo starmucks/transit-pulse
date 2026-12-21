@@ -36,8 +36,8 @@ The map includes:
   highlight moves to the following stop. The card refreshes the next-stop forecast
   every five seconds when the API model is enabled. It shows the model version and
   update time, and reports when a fresh ETA is unavailable.
-  Clicking a vehicle, including a vehicle id on the stop card, eases the camera to
-  that vehicle at a neighbourhood zoom and keeps the point clear of the side panel.
+  Clicking a vehicle, including a vehicle id on the stop card, eases the camera so
+  that vehicle sits at the centre of the screen at a neighbourhood zoom.
   The selected marker keeps its delay colour and gains a gold ring, the same
   highlight colour as the next stop. From zoom 14 the map labels each marker
   with the same vehicle id as the card.
@@ -187,32 +187,32 @@ physical display. The extra layer query runs only with both flags enabled.
 
 ## Helsinki ETA replay
 
-Open **ETA replay** from the map or add `?replay=eta` to the URL. Select route 71
-on the map to open the vehicle card for Paavalinkirkko. It shows the recorded
-`eta-lgbm-v1` forecast, schedule plus delay and HSL Trip Updates in Helsinki time.
-**Advance to observed arrival** moves the replay clock to the matched Processor
-arrival and reveals the absolute error for each forecast. **Back to forecast**
-returns to the original snapshot.
+Open **Replay** from the live map or add `?replay=eta` to the URL. **Live map**
+on the replay page returns to the city map. The page opens one archived
+Helsinki bus trip paused at the start: route 70, vehicle 12/24, on 2 December 2026.
+The map keeps the live route styling: a green line, green stop dots and a gold
+next stop. Two panels stay open. The player uses previous, play/pause and next controls, and the rate can be
+set to ×1, ×2, ×4, ×8 or ×16.
+The newest journal lines stay at the top. The coloured labels above the journal
+toggle which message kinds stay visible. Step forward and back jump to the next
+journal second, and every message that appears at that second is outlined. It records delay changes, the model inputs, the schedule-plus-delay
+arithmetic and the official forecast. After an arrival it compares the forecasts
+only when the model was closer than both baselines.
 
-The replay uses the checked-in [Helsinki holdout fixture](src/map/helsinkiEtaReplay.json).
+The replay uses the checked-in [Helsinki bus story](src/map/helsinkiBusStory.json).
 Run `npm run dev` from `web/` and open `http://localhost:5173/?replay=eta`.
 The replay needs only Vite and uses the same OpenFreeMap basemap as the live
-view. The fixture contains one matched
-trip. See the [held-out comparison](../docs/stages/stage-6.md#published-helsinki-holdout-results)
+view. See the [held-out comparison](../docs/stages/stage-6.md#published-helsinki-holdout-results)
 for aggregate model quality.
 
-To reproduce the fixture, use the quality replay JSONL, verified ONNX bundle,
-holdout dataset summary and matching HSL GTFS archive from the
-[ETA workflow](../ml/README.md#replay-the-api-quality-comparison). From the repository root,
-write a new file and compare it with the checked-in fixture.
+To rebuild the fixture, use the local HSL archive hour, the matching GTFS zip,
+the holdout progress and arrival exports, the holdout rows and the
+`eta-lgbm-v2` model:
 
 ```powershell
-python ml/build_eta_card_replay.py $qualityReplay $onnxBundle $holdoutSummary $hslGtfs artifacts/helsinki-eta-replay.json
+$env:PYTHONPATH = "artifacts/stage6-preflight/inventory-dependencies;artifacts/stage6-preflight/model-dependencies;ml"
+python ml/build_helsinki_bus_story.py
 ```
-
-The exporter takes the first case with both baselines, matches its feature
-snapshot to the verified holdout inference output, and checks the GTFS and parity
-fixture hashes.
 
 MapLibre **v6** is not used yet: under Vite its separate ESM worker fails to fetch
 vector tiles (blank map). Stay on `maplibre-gl@5` until a verified `setWorkerUrl`

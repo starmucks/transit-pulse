@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useCallback, useState } from 'react'
 import { LocaleProvider } from './i18n/LocaleContext'
 import { DEFAULT_FEED_ID, feedIdFromSearch } from './map/cities'
-import { EtaReplayMap } from './map/EtaReplayMap'
+import { BusStoryReplay } from './map/BusStoryReplay'
 import { LiveMap } from './map/LiveMap'
 import { StatusPage } from './StatusPage'
 
@@ -45,7 +45,7 @@ export default function App() {
       <QueryClientProvider client={queryClient}>
         {['/status', '/status/'].includes(window.location.pathname) ? <StatusPage />
           : new URLSearchParams(window.location.search).get('replay') === 'eta'
-          ? <EtaReplayMap />
+          ? <BusStoryReplay />
           : <LiveMap feedId={feedId} onFeedChange={onFeedChange} />}
       </QueryClientProvider>
     </LocaleProvider>
