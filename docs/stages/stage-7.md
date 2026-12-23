@@ -23,7 +23,7 @@ the archived quality replay. The first example with both baselines is selected
 in source order, independently of forecast error. The replay starts at the
 recorded position, then moves directly to the matched arrival event. The
 published holdout results provide the aggregate comparison.
-[Run the replay](../../web/README.md#helsinki-eta-replay) ·
+[Run the replay](../../web/README.md#eta-replay) ·
 [Stage 6 holdout results](stage-6.md#published-helsinki-holdout-results)
 
 ## 7.2 Vehicle card

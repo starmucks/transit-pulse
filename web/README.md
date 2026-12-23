@@ -10,7 +10,9 @@ Marker shapes encode transit mode (bus, tram, metro) from the
 active GTFS `route_type`. The vehicle card repeats that mode. Ferries and trains stay in
 GTFS and Redis but are omitted from the live map. With nothing selected, a city snapshot
 shows the city name, local time with UTC offset, live vehicles by remaining mode, boarding
-stops, and remaining routes. Helsinki chrome keeps the server clock; Bergen and Boston
+stops, remaining routes, and a clickable incident count. The top bar between the side panels holds the city switcher and the Replay and
+Status buttons. The left panel keeps the language switcher, and the Transit Pulse
+underlined title opens the project repository. Helsinki chrome keeps the server clock; Bergen and Boston
 replace the last map-frame stamp with a countdown to the next position poll. Legend rows for delay buckets
 and modes are toggles that hide matching vehicles; the incident row stays informational.
 
@@ -56,7 +58,8 @@ plus a three-city comparison table on the map when no stop/route panel is open.
 
 Stage 5.6: the incident layer and operator panel share the selected city's active
 incidents from `GET /api/v1/feeds/{feed}/incidents`, refreshed every 30 seconds
-while the page is visible. Click a purple marker or a row in **Incidents** to open
+while the page is visible. With nothing selected, the city snapshot opens **Incidents**
+and shows how many are active. Click a purple marker or a row in **Incidents** to open
 the corridor, ease the camera to it beside the panel, and show the title, delay
 summary and status in the selected language. A Digitraffic announcement title stays
 in its original wording when Helsinki confirmation supplies one.
@@ -185,11 +188,13 @@ stops. The first movement has no prior movement to compare with.
 timestamps in the replay calculation above. The render event precedes
 physical display. The extra layer query runs only with both flags enabled.
 
-## Helsinki ETA replay
+## ETA replay
 
 Open **Replay** from the live map or add `?replay=eta` to the URL. **Live map**
-on the replay page returns to the city map. The page opens one archived
-Helsinki bus trip paused at the start: route 70, vehicle 12/24, on 2 December 2026.
+on the replay page returns to the city map. The page opens paused at the start
+of an archived trip on 2 December 2026. A dropdown chooses among five trips:
+Helsinki bus 70, Helsinki tram 7, Helsinki bus 717, Boston bus 9 and Boston bus 23.
+`?story=` keeps the selected trip in the URL.
 The map keeps the live route styling: a green line, green stop dots and a gold
 next stop. Two panels stay open. The player uses previous, play/pause and next controls, and the rate can be
 set to ×1, ×2, ×4, ×8 or ×16.
@@ -199,19 +204,19 @@ journal second, and every message that appears at that second is outlined. It re
 arithmetic and the official forecast. After an arrival it compares the forecasts
 only when the model was closer than both baselines.
 
-The replay uses the checked-in [Helsinki bus story](src/map/helsinkiBusStory.json).
+The replay uses the checked-in stories in [`web/src/map/stories`](src/map/stories).
 Run `npm run dev` from `web/` and open `http://localhost:5173/?replay=eta`.
 The replay needs only Vite and uses the same OpenFreeMap basemap as the live
 view. See the [held-out comparison](../docs/stages/stage-6.md#published-helsinki-holdout-results)
 for aggregate model quality.
 
-To rebuild the fixture, use the local HSL archive hour, the matching GTFS zip,
+To rebuild the fixtures, use the local archive hours, the matching GTFS zips,
 the holdout progress and arrival exports, the holdout rows and the
 `eta-lgbm-v2` model:
 
 ```powershell
 $env:PYTHONPATH = "artifacts/stage6-preflight/inventory-dependencies;artifacts/stage6-preflight/model-dependencies;ml"
-python ml/build_helsinki_bus_story.py
+python ml/build_replay_stories.py
 ```
 
 MapLibre **v6** is not used yet: under Vite its separate ESM worker fails to fetch

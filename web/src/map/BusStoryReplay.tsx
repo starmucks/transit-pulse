@@ -16,37 +16,16 @@ import {
   storyStepTimes,
   STORY_PLAYBACK_SPEEDS,
   visibleEvents,
-  type StoryEvent,
   type StoryEventKind,
-  type StoryNextStop,
   type StoryPlaybackSpeed,
-  type StoryPosition,
 } from './busStoryPlayback'
-import story from './helsinkiBusStory.json'
+import { DEFAULT_STORY_ID, REPLAY_STORIES, storyById, storyIdFromSearch, type ReplayStory } from './replayStories'
 import { ensureVehicleModeIcons, modeIconId } from './vehicleModeIcons'
 
 const SHAPE_SOURCE_ID = 'story-shape'
 const STOP_SOURCE_ID = 'story-stops'
 const NEXT_STOP_SOURCE_ID = 'story-next-stop'
 const VEHICLE_SOURCE_ID = 'story-vehicle'
-
-type BusStory = {
-  timeZone: string
-  routeShortName: string
-  vehicleId: string
-  headsign: string
-  modelVersion: string
-  playbackSpeed: number
-  startMs: number
-  endMs: number
-  shape: [number, number][]
-  stops: Array<{ stopId: string; name: string; lat: number; lon: number; sequence: number }>
-  positions: StoryPosition[]
-  nextStops: StoryNextStop[]
-  events: StoryEvent[]
-}
-
-const busStory = story as BusStory
 
 const JOURNAL_KINDS: readonly StoryEventKind[] = [
   'status',
@@ -57,9 +36,9 @@ const JOURNAL_KINDS: readonly StoryEventKind[] = [
   'compare',
 ]
 
-function storyClock(ms: number, locale: Locale): string {
+function storyClock(ms: number, locale: Locale, timeZone: string): string {
   return new Date(ms).toLocaleTimeString(localeTag(locale), {
-    timeZone: busStory.timeZone,
+    timeZone,
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -67,31 +46,45 @@ function storyClock(ms: number, locale: Locale): string {
   })
 }
 
-/** Shows one archived Helsinki bus trip with a player and a journal. The player starts paused. */
+function writeStoryToUrl(storyId: string): void {
+  const url = new URL(window.location.href)
+  url.searchParams.set('replay', 'eta')
+  if (storyId === DEFAULT_STORY_ID) {
+    url.searchParams.delete('story')
+  } else {
+    url.searchParams.set('story', storyId)
+  }
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+/** Shows one archived trip with a player and a journal. The player starts paused. */
 export function BusStoryReplay() {
   const { locale, t } = useLocale()
   const mapRef = useRef<MapRef>(null)
   const journalRef = useRef<HTMLElement>(null)
-  const clockRef = useRef(busStory.startMs)
-  const [clockMs, setClockMs] = useState(busStory.startMs)
+  const [storyId, setStoryId] = useState(() => storyIdFromSearch(window.location.search))
+  const story = storyById(storyId)
+  const clockRef = useRef(story.startMs)
+  const [clockMs, setClockMs] = useState(story.startMs)
   const [playing, setPlaying] = useState(false)
-  const [speed, setSpeed] = useState<StoryPlaybackSpeed>(() => clampStorySpeed(busStory.playbackSpeed))
+  const [speed, setSpeed] = useState<StoryPlaybackSpeed>(() => clampStorySpeed(story.playbackSpeed))
   const [enabledKinds, setEnabledKinds] = useState<ReadonlySet<StoryEventKind>>(
     () => new Set(JOURNAL_KINDS),
   )
   const speedRef = useRef(speed)
   const steps = useMemo(
-    () => storyStepTimes(busStory.startMs, busStory.endMs, busStory.events),
-    [],
+    () => storyStepTimes(story.startMs, story.endMs, story.events),
+    [story],
   )
-  const position = positionAt(busStory.positions, clockMs)
-  const nextStop = nextStopAt(busStory.nextStops, clockMs)
-  const journal = visibleEvents(busStory.events, clockMs)
+  const position = positionAt(story.positions, clockMs)
+  const nextStop = nextStopAt(story.nextStops, clockMs)
+  const journal = visibleEvents(story.events, clockMs)
   const filteredJournal = filterStoryEvents(journal, enabledKinds)
   const journalNewestFirst = [...filteredJournal].reverse()
-  const finished = clockMs >= busStory.endMs
-  const atStart = clockMs <= busStory.startMs
+  const finished = clockMs >= story.endMs
+  const atStart = clockMs <= story.startMs
   const newestAtMs = journal.at(-1)?.atMs
+  const city = cityByFeedId(story.feedId)
 
   const shapeGeoJson = useMemo(
     () => ({
@@ -100,25 +93,25 @@ export function BusStoryReplay() {
         {
           type: 'Feature' as const,
           properties: {},
-          geometry: { type: 'LineString' as const, coordinates: busStory.shape },
+          geometry: { type: 'LineString' as const, coordinates: story.shape },
         },
       ],
     }),
-    [],
+    [story],
   )
   const stopGeoJson = useMemo(
     () => ({
       type: 'FeatureCollection' as const,
-      features: busStory.stops.map((stop) => ({
+      features: story.stops.map((stop) => ({
         type: 'Feature' as const,
         properties: { stopId: stop.stopId, name: stop.name },
         geometry: { type: 'Point' as const, coordinates: [stop.lon, stop.lat] },
       })),
     }),
-    [],
+    [story],
   )
   const nextStopGeoJson = useMemo(() => {
-    const stop = busStory.stops.find((item) => item.stopId === nextStop?.stopId)
+    const stop = story.stops.find((item) => item.stopId === nextStop?.stopId)
     return {
       type: 'FeatureCollection' as const,
       features: stop
@@ -131,7 +124,7 @@ export function BusStoryReplay() {
           ]
         : [],
     }
-  }, [nextStop?.stopId])
+  }, [nextStop?.stopId, story])
   const vehicleGeoJson = useMemo(
     () => ({
       type: 'FeatureCollection' as const,
@@ -139,16 +132,16 @@ export function BusStoryReplay() {
         {
           type: 'Feature' as const,
           properties: {
-            mode: 'bus',
+            mode: story.mode,
             delaySec: position.delaySec,
             selected: true,
-            vehicleId: busStory.vehicleId,
+            vehicleId: story.vehicleId,
           },
           geometry: { type: 'Point' as const, coordinates: [position.lon, position.lat] },
         },
       ],
     }),
-    [position.delaySec, position.lat, position.lon],
+    [position.delaySec, position.lat, position.lon, story.mode, story.vehicleId],
   )
 
   const followVehicle = useCallback(() => {
@@ -171,7 +164,7 @@ export function BusStoryReplay() {
     if (journalRef.current) {
       journalRef.current.scrollTop = 0
     }
-  }, [filteredJournal.length])
+  }, [filteredJournal.length, story.storyId])
 
   useEffect(() => {
     if (!playing) {
@@ -182,10 +175,10 @@ export function BusStoryReplay() {
     const tick = (now: number) => {
       const elapsed = now - previous
       previous = now
-      const next = Math.min(busStory.endMs, clockRef.current + elapsed * speedRef.current)
+      const next = Math.min(story.endMs, clockRef.current + elapsed * speedRef.current)
       clockRef.current = next
       setClockMs(next)
-      if (next >= busStory.endMs) {
+      if (next >= story.endMs) {
         setPlaying(false)
         return
       }
@@ -193,7 +186,7 @@ export function BusStoryReplay() {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [playing])
+  }, [playing, story.endMs])
 
   const onLoad = useCallback(() => {
     const map = mapRef.current
@@ -201,8 +194,8 @@ export function BusStoryReplay() {
       return
     }
     void ensureVehicleModeIcons(map.getMap())
-    const lons = busStory.positions.map((item) => item.lon)
-    const lats = busStory.positions.map((item) => item.lat)
+    const lons = story.positions.map((item) => item.lon)
+    const lats = story.positions.map((item) => item.lat)
     map.fitBounds(
       [
         [Math.min(...lons), Math.min(...lats)],
@@ -210,12 +203,20 @@ export function BusStoryReplay() {
       ],
       { padding: { top: 80, bottom: 48, left: 280, right: 340 }, duration: 0 },
     )
-  }, [])
+  }, [story])
+
+  const selectStory = (next: ReplayStory) => {
+    setPlaying(false)
+    setStoryId(next.storyId)
+    clockRef.current = next.startMs
+    setClockMs(next.startMs)
+    writeStoryToUrl(next.storyId)
+  }
 
   const togglePlay = () => {
     if (finished) {
-      clockRef.current = busStory.startMs
-      setClockMs(busStory.startMs)
+      clockRef.current = story.startMs
+      setClockMs(story.startMs)
       setPlaying(true)
       return
     }
@@ -234,10 +235,11 @@ export function BusStoryReplay() {
   return (
     <div className="live-map">
       <Map
+        key={story.storyId}
         ref={mapRef}
         initialViewState={{
-          longitude: busStory.positions[0].lon,
-          latitude: busStory.positions[0].lat,
+          longitude: story.positions[0].lon,
+          latitude: story.positions[0].lat,
           zoom: 14.2,
         }}
         mapStyle={MAP_STYLE_URL}
@@ -301,7 +303,7 @@ export function BusStoryReplay() {
             id="story-vehicle-icon"
             type="symbol"
             layout={{
-              'icon-image': modeIconId('bus'),
+              'icon-image': modeIconId(story.mode),
               'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.55, 14, 0.75, 16, 0.92],
               'icon-allow-overlap': true,
               'icon-ignore-placement': true,
@@ -330,20 +332,33 @@ export function BusStoryReplay() {
         </Source>
       </Map>
 
-      <header className="map-chrome">
-        <h1 className="brand">{t('eta.title')}</h1>
-        <p className="tagline">
-          {t('city.hsl')} · {t('vehicle.route', { id: busStory.routeShortName })} · {busStory.vehicleId}
-        </p>
-        <div className="city-switcher">
-          <a className="city-switcher-btn" href="?">{t('eta.back')}</a>
+      <header className="map-chrome story-chrome">
+        <div className="chrome-head">
+          <h1 className="brand">{t('eta.title')}</h1>
           <LanguageSwitcher />
         </div>
+        <p className="tagline">
+          {t(story.feedId === 'mbta' ? 'city.mbta' : 'city.hsl')} · {t('vehicle.route', { id: story.routeShortName })} · {story.vehicleId}
+        </p>
+        <label className="story-picker">
+          <span className="chrome-kicker">{t('eta.stories')}</span>
+          <select
+            value={story.storyId}
+            onChange={(event) => selectStory(storyById(event.target.value))}
+          >
+            {REPLAY_STORIES.map((item) => (
+              <option key={item.storyId} value={item.storyId}>
+                {locale === 'ru' ? item.labelRu : item.labelEn}
+              </option>
+            ))}
+          </select>
+        </label>
+        <a className="chrome-action story-back" href="?">{t('eta.back')}</a>
       </header>
 
       <aside className="story-player" aria-label={t('eta.player')}>
         <p className="story-clock" aria-live="polite">
-          {storyClock(clockMs, locale)}
+          {storyClock(clockMs, locale, story.timeZone)}
         </p>
         <p className="side-panel-meta">
           {t('vehicle.nextStop')}: {nextStop?.name ?? '—'}
@@ -444,7 +459,7 @@ export function BusStoryReplay() {
                 key={`${event.atMs}-${filteredJournal.length - index}`}
               >
                 <time dateTime={new Date(event.atMs).toISOString()}>
-                  {storyClock(event.atMs, locale)}
+                  {storyClock(event.atMs, locale, story.timeZone)}
                   <span>{t(`eta.kind.${event.kind}`)}</span>
                 </time>
                 <p>{locale === 'ru' ? event.ru : event.en}</p>
@@ -454,7 +469,7 @@ export function BusStoryReplay() {
         )}
       </aside>
 
-      <footer className="map-attribution">{cityByFeedId('hsl').attribution}</footer>
+      <footer className="map-attribution">{city.attribution}</footer>
     </div>
   )
 }

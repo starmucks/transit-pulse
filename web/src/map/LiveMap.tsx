@@ -661,56 +661,64 @@ export function LiveMap({
         </Source>
       </Map>
 
-      <header className="map-chrome">
-        <div className="brand-row">
-          <p className="brand">Transit Pulse</p>
-          <p className="chrome-sync" aria-live="polite">
-            <span>
-              {t('chrome.serverTime', {
-                time: serverNowMs !== null ? formatClockWithUtcOffset(serverNowMs, locale) : '—',
-              })}
-            </span>
-            {showNextUpdate ? (
-              <span>
-                {nextUpdateSec === null
-                  ? t('chrome.nextUpdate', { sec: '—' })
-                  : nextUpdateSec === 0
-                    ? t('chrome.nextUpdateDue')
-                    : t('chrome.nextUpdate', { sec: nextUpdateSec })}
-              </span>
-            ) : null}
-            <span>{t('chrome.refreshEvery', { sec: refreshSec })}</span>
-          </p>
+      <div className="map-topbar">
+        <div className="map-float map-cities">
+          <div className="chrome-cities" role="group" aria-label={t('controls.map')}>
+            {CITIES.map((option) => {
+              const selected = option.feedId === city.feedId
+              return (
+                <button
+                  key={option.feedId}
+                  type="button"
+                  className={selected ? 'chrome-city is-selected' : 'chrome-city'}
+                  aria-pressed={selected}
+                  onClick={() => selectCity(option.feedId)}
+                >
+                  {t(`city.${option.feedId}` as MessageKey)}
+                </button>
+              )
+            })}
+          </div>
         </div>
-        <div className="city-switcher" role="group" aria-label={t('controls.map')}>
-          {CITIES.map((option) => {
-            const selected = option.feedId === city.feedId
-            return (
-              <button
-                key={option.feedId}
-                type="button"
-                className={selected ? 'city-switcher-btn is-selected' : 'city-switcher-btn'}
-                aria-pressed={selected}
-                onClick={() => selectCity(option.feedId)}
-              >
-                {t(`city.${option.feedId}` as MessageKey)}
-              </button>
-            )
-          })}
-          <button
-            type="button"
-            className={selection?.kind === 'incidents' ? 'city-switcher-btn is-selected' : 'city-switcher-btn'}
-            aria-pressed={selection?.kind === 'incidents'}
-            onClick={() => setSelection(selection?.kind === 'incidents' ? null : { kind: 'incidents' })}
+        <div className="map-float map-links">
+          <div className="chrome-links">
+            <a className="chrome-action" href="?replay=eta">{t('btn.replay')}</a>
+            <a className="chrome-action" href="/status" target="_blank" rel="noopener">{t('btn.status')}</a>
+          </div>
+        </div>
+      </div>
+
+      <header className="map-chrome">
+        <div className="chrome-head">
+          <a
+            className="brand"
+            href="https://github.com/starmucks/transit-pulse"
+            target="_blank"
+            rel="noopener"
+            aria-label={t('chrome.github')}
           >
-            {t('btn.incidents')}
-          </button>
-          <a className="city-switcher-btn" href="?replay=eta">{t('btn.replay')}</a>
-          <a className="city-switcher-btn" href="/status" target="_blank" rel="noopener">{t('btn.status')}</a>
+            Transit Pulse
+          </a>
           <LanguageSwitcher />
         </div>
-        {tagline ? <p className="tagline">{tagline}</p> : null}
-        <p className={`status status-${status}`} aria-live="polite">
+        <div className="chrome-telemetry" aria-live="polite">
+          <span className="chrome-chip">
+            {t('chrome.serverTime', {
+              time: serverNowMs !== null ? formatClockWithUtcOffset(serverNowMs, locale) : '—',
+            })}
+          </span>
+          {showNextUpdate ? (
+            <span className="chrome-chip">
+              {nextUpdateSec === null
+                ? t('chrome.nextUpdate', { sec: '—' })
+                : nextUpdateSec === 0
+                  ? t('chrome.nextUpdateDue')
+                  : t('chrome.nextUpdate', { sec: nextUpdateSec })}
+            </span>
+          ) : null}
+          <span className="chrome-chip">{t('chrome.refreshEvery', { sec: refreshSec })}</span>
+        </div>
+        <p className={`chrome-status status-${status}`}>
           {statusLabel(
             t,
             status,
@@ -721,6 +729,7 @@ export function LiveMap({
             routeId !== null,
           )}
         </p>
+        {tagline ? <p className="tagline">{tagline}</p> : null}
       </header>
 
       {selection?.kind === 'stop' ? (
@@ -771,7 +780,19 @@ export function LiveMap({
       ) : null}
 
       {selection === null
-        ? <CitySnapshotPanel feedId={city.feedId} nowMs={serverNowMs} refreshSec={refreshSec} /> : null}
+        ? (
+          <CitySnapshotPanel
+            feedId={city.feedId}
+            nowMs={serverNowMs}
+            refreshSec={refreshSec}
+            incidentCount={
+              incidentsQuery.isPending || (incidentsQuery.isError && incidentsQuery.data === undefined)
+                ? null
+                : incidents.length
+            }
+            onOpenIncidents={() => setSelection({ kind: 'incidents' })}
+          />
+        ) : null}
 
       <aside className="map-legend" aria-label={t('legend.title')}>
         <p className="map-legend-title">{t('legend.title')}</p>
