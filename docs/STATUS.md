@@ -45,7 +45,7 @@
 - Ранее: **5.1–5.3** #126–#128; этап 4 = [v0.4](https://github.com/starmucks/transit-pulse/releases/tag/v0.4).
 
 ## Следующий шаг
-1. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост / 8.4 production-shaped Compose — когда есть провайдер.
+1. [#101](https://github.com/starmucks/transit-pulse/issues/101) публичный хост: Timeweb NL-80, session start/stop in [timeweb-demo.md](timeweb-demo.md). Host rehearsal still needs approval.
 
 ## Известные проблемы
 - Сбои сети хостера 22.11 и 25.11 зафиксированы в `COVERAGE.md` и исключены из окон обучения и оценки.
@@ -63,7 +63,7 @@
 - CAGG за текущий UTC-день может отставать, пока не `refresh_continuous_aggregate`.
 
 ## Открытые вопросы
-- Конкретный pay-per-use провайдер/домен для [#101](https://github.com/starmucks/transit-pulse/issues/101).
+- Домен для HTTPS на Timeweb NL-80 ([#101](https://github.com/starmucks/transit-pulse/issues/101)); без домена сессия открывается по HTTP на IP.
 - Пороги детектора инцидентов по видам транспорта (калибровка после 5.3).
 - C3 по городам при возрасте Entur.
 - C5 uses the outage notes from the archived `COVERAGE.md` through the [stage 6 inventory](../ml/README.md).
