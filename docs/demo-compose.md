@@ -8,8 +8,8 @@ files. **GTFS** snapshots are full (entire HSL network + Entur + MBTA) so **Live
 catalogue, stops and route panels match online feeds. Processor uses **today's**
 service date by default (live-first); pin `SCHEDULE_SERVICE_DATE=2026-11-04` only
 when you need golden-hour trip matching during Replay. Caddy serves `web/dist`.
-No VPS collector involved. Public hoster / domain / HTTPS session URL remain a
-follow-up (issue #87).
+No VPS collector involved. The public Timeweb session is documented in
+[timeweb-demo.md](timeweb-demo.md).
 
 The committed Replay.Tests fixture `hsl-tram-9-hour` (06Z) is unchanged; demo
 data under `deploy/demo/data/` is gitignored and rebuilt by `prepare-golden.ps1`
@@ -168,16 +168,17 @@ docker compose -f deploy/demo/docker-compose.yml --env-file deploy/demo/.env dow
 docker compose -f deploy/demo/docker-compose.yml --env-file deploy/demo/.env down -v
 ```
 
-On a pay-per-use VM, stop or delete the instance after `down -v` so charges return to zero.
+On Timeweb, deleting the VM stops the server charge. Powering the VM off does not.
+See [timeweb-demo.md](timeweb-demo.md).
 
 ## Memory budget
 
-Hard limits in compose sum to roughly **5.2 GB** container caps (Redpanda 1.5 G +
-Timescale 1 G + Processor 1 G + apps). Idle usage is lower; keep the host at
-**≥ 6 GB RAM** and do not co-locate with the phase-A collector (ADR-0016).
+Hard limits in compose sum to about **6.75 GB** (Redpanda 2.5 G, Timescale 1 G,
+Processor 1 G, Ingestor 1 G, and the other services). A local replay sample used
+about 3.6 GB of container memory. Keep the host at **≥ 6 GB RAM** and do not
+co-locate with the phase-A collector (ADR-0016). The public host uses NL-80 (8 GB).
 
 ## Not in this scaffold
 
-- Real domain + Let's Encrypt (replace Caddy host port bindings when a hoster exists)
 - Image registry publish / CI deploy
 - Deploy onto the archive collector VPS

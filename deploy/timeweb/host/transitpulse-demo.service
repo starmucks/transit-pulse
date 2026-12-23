@@ -1,0 +1,16 @@
+[Unit]
+Description=Transit Pulse on-demand demo
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/transitpulse
+ExecStart=/opt/transitpulse/deploy/timeweb/host/start-stack.sh
+ExecStop=/usr/bin/docker compose -f deploy/demo/docker-compose.yml -f deploy/demo/docker-compose.public.yml --env-file deploy/demo/.env down
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

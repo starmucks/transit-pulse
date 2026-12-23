@@ -12,7 +12,7 @@ and the p95 interval between map updates was 1.19 s.
 
 ## What works today
 
-- **ETA replay** compares the trained model, HSL Trip Updates and schedule plus delay for one archived vehicle. [Run the replay](web/README.md#helsinki-eta-replay)
+- **ETA replay** compares the trained model, the official forecast and schedule plus delay on five archived trips. [Run the replay](web/README.md#eta-replay)
 - **Helsinki vehicle cards** request next-stop forecasts from the enabled ETA model. [API development notes](src/TransitPulse.Api/README.md#internal-eta-prediction)
 - **Stop cards** list GTFS timetable calls and matching Helsinki model forecasts with source timestamps. Recent observed events appear separately. [Map documentation](web/README.md)
 

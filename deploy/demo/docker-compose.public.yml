@@ -1,0 +1,22 @@
+# Public overlay for the on-demand host. Use with docker-compose.yml.
+# Publishes HTTP/HTTPS only. Kafka stays on the Compose network.
+services:
+  redpanda:
+    ports: !reset []
+
+  caddy:
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:-:80}
+    volumes: !override
+      - ./Caddyfile.public:/etc/caddy/Caddyfile:ro
+      - ./web-dist:/srv:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

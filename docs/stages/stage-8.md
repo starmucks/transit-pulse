@@ -9,7 +9,7 @@
 | Telemetry | Ingestor, Processor, Worker and API share OpenTelemetry setup. Aspire supplies the OTLP endpoint locally. The services emit feed, processing, storage and map metrics. | Verify exported signals under load, follow a position across service boundaries and publish a health dashboard. |
 | Throughput | The benchmarks record earlier Processor-only rates and live lag. The replay regression checks golden stop events on one Helsinki tram route. | Measure the current pipeline at ×10 and ×50 using a fixed archive window. Record Kafka lag and resource use alongside throughput. |
 | Map latency | The browser probe measures source-to-map latency and segment ages. The earlier Helsinki window reached p95 1.22 s. The [Stage 8 off-peak window](../benchmarks.md#live-helsinki-source-to-browser) reached a raw p95 of 1.607 s. | Repeat the end-to-end measurement under load and record latency and errors for API and SignalR clients. |
-| Deployment | The demo Compose stack serves a local archive replay. ADR-0016 describes on-demand public hosting. | Rehearse the deploy and teardown on a production-shaped host after approval, and verify HTTPS. |
+| Deployment | The demo Compose stack serves a local archive replay. ADR-0016 describes on-demand public hosting. The [Timeweb runbook](../timeweb-demo.md) creates and deletes an NL-80 session. | Rehearse the deploy and teardown on a production-shaped host after approval, and verify HTTPS. |
 
 [Shared telemetry setup](../../src/TransitPulse.ServiceDefaults/ServiceDefaultsExtensions.cs) ·
 [Benchmarks](../benchmarks.md) · [Demo Compose](../demo-compose.md) ·

@@ -12,12 +12,20 @@ type CitySnapshotPanelProps = {
   feedId: string
   nowMs: number | null
   refreshSec: number
+  incidentCount: number | null
+  onOpenIncidents: () => void
 }
 
 const SNAPSHOT_MODES: readonly VehicleMode[] = ['bus', 'tram', 'metro']
 
-/** City name, local clock, and live catalogue/vehicle totals when nothing is selected. */
-export function CitySnapshotPanel({ feedId, nowMs, refreshSec }: CitySnapshotPanelProps) {
+/** City name, local clock, live totals, and the active incident count when nothing is selected. */
+export function CitySnapshotPanel({
+  feedId,
+  nowMs,
+  refreshSec,
+  incidentCount,
+  onOpenIncidents,
+}: CitySnapshotPanelProps) {
   const { locale, t } = useLocale()
   const city = cityByFeedId(feedId)
   const query = useQuery({
@@ -43,6 +51,15 @@ export function CitySnapshotPanel({ feedId, nowMs, refreshSec }: CitySnapshotPan
       ) : (
         <SnapshotCounts data={query.data} t={t} />
       )}
+      <button
+        type="button"
+        className="city-snapshot-incidents"
+        onClick={onOpenIncidents}
+      >
+        <span>{t('btn.incidents')}</span>
+        <strong>{incidentCount ?? '—'}</strong>
+        <span className="city-snapshot-incidents-open" aria-hidden="true">›</span>
+      </button>
     </aside>
   )
 }

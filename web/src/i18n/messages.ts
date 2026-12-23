@@ -7,6 +7,9 @@ export type MessageKey =
   | 'lang.switcher'
   | 'controls.map'
   | 'controls.modes'
+  | 'chrome.city'
+  | 'chrome.actions'
+  | 'chrome.github'
   | 'city.hsl'
   | 'city.entur-sky'
   | 'city.mbta'
@@ -163,6 +166,7 @@ export type MessageKey =
   | 'eta.journalEmpty'
   | 'eta.journalFilters'
   | 'eta.journalFilteredEmpty'
+  | 'eta.stories'
   | 'eta.complete'
   | 'eta.kind.status'
   | 'eta.kind.see'
@@ -179,6 +183,9 @@ const en: Dictionary = {
   'lang.switcher': 'Language',
   'controls.map': 'Map controls',
   'controls.modes': 'Vehicle modes',
+  'chrome.city': 'City',
+  'chrome.actions': 'Map actions',
+  'chrome.github': 'Transit Pulse on GitHub',
   'city.hsl': 'Helsinki',
   'city.entur-sky': 'Bergen',
   'city.mbta': 'Boston',
@@ -186,7 +193,7 @@ const en: Dictionary = {
   'tagline.stop': 'Stop {name}',
   'btn.incidents': 'Incidents',
   'btn.replay': 'Replay',
-  'btn.status': 'Status ↗',
+  'btn.status': 'Status',
   'legend.title': 'Legend',
   'legend.hint': 'Click a row to show or hide',
   'legend.delays': 'Delay',
@@ -337,6 +344,7 @@ const en: Dictionary = {
   'eta.journalEmpty': 'The journal starts with the trip.',
   'eta.journalFilters': 'Journal filters',
   'eta.journalFilteredEmpty': 'No messages of the selected kinds.',
+  'eta.stories': 'Replay stories',
   'eta.complete': 'Trip finished',
   'eta.kind.status': 'Trip',
   'eta.kind.see': 'Model inputs',
@@ -352,6 +360,9 @@ const ru: Dictionary = {
   'lang.switcher': 'Язык',
   'controls.map': 'Управление картой',
   'controls.modes': 'Виды транспорта',
+  'chrome.city': 'Город',
+  'chrome.actions': 'Действия',
+  'chrome.github': 'Transit Pulse на GitHub',
   'city.hsl': 'Хельсинки',
   'city.entur-sky': 'Берген',
   'city.mbta': 'Бостон',
@@ -359,7 +370,7 @@ const ru: Dictionary = {
   'tagline.stop': 'Остановка {name}',
   'btn.incidents': 'Инциденты',
   'btn.replay': 'Реплей',
-  'btn.status': 'Статус ↗',
+  'btn.status': 'Статус',
   'legend.title': 'Легенда',
   'legend.hint': 'Нажмите строку, чтобы показать или скрыть',
   'legend.delays': 'Опоздание',
@@ -510,6 +521,7 @@ const ru: Dictionary = {
   'eta.journalEmpty': 'Журнал начнётся вместе с рейсом.',
   'eta.journalFilters': 'Фильтры журнала',
   'eta.journalFilteredEmpty': 'Нет сообщений выбранных видов.',
+  'eta.stories': 'Записи реплея',
   'eta.complete': 'Рейс завершён',
   'eta.kind.status': 'Рейс',
   'eta.kind.see': 'Входы модели',
