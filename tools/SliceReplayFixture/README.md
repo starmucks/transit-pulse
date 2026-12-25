@@ -9,5 +9,4 @@ dotnet run --project tools/SliceReplayFixture -c Release
 # or: -- [--from ISO] [--to ISO] <archiveRoot> <gtfsZip> <outputDir> [routeId...]
 ```
 
-`deploy/demo/prepare-golden.ps1` calls this with `--from/--to` for the three-city
-demo hour (14Z). Not part of CI.
+Not part of CI. The public demo no longer slices a golden hour.

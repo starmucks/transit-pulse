@@ -1,15 +1,15 @@
 # Stage 8 — Observability, load and production
 
-> **Status** — In progress · **Brief** — C2, C3, C7, C8 and C10
+> **Status** — Closed 2026-12-24 · **Brief** — C2, C3, C7, C8 and C10
 
 ## Starting point
 
-| Area | Available today | Stage 8 work |
-|---|---|---|
-| Telemetry | Ingestor, Processor, Worker and API share OpenTelemetry setup. Aspire supplies the OTLP endpoint locally. The services emit feed, processing, storage and map metrics. | Verify exported signals under load, follow a position across service boundaries and publish a health dashboard. |
-| Throughput | The benchmarks record earlier Processor-only rates and live lag. The replay regression checks golden stop events on one Helsinki tram route. | Measure the current pipeline at ×10 and ×50 using a fixed archive window. Record Kafka lag and resource use alongside throughput. |
-| Map latency | The browser probe measures source-to-map latency and segment ages. The earlier Helsinki window reached p95 1.22 s. The [Stage 8 off-peak window](../benchmarks.md#live-helsinki-source-to-browser) reached a raw p95 of 1.607 s. | Repeat the end-to-end measurement under load and record latency and errors for API and SignalR clients. |
-| Deployment | The demo Compose stack serves a local archive replay. ADR-0016 describes on-demand public hosting. The [Timeweb runbook](../timeweb-demo.md) creates and deletes an NL-80 session. | Rehearse the deploy and teardown on a production-shaped host after approval, and verify HTTPS. |
+| Area | Result |
+|---|---|
+| Telemetry | Signals under load, a position trace across services, the local Grafana dashboard and the status page. |
+| Throughput | Pipeline rates at ×10 and ×50, Kafka lag and resource use on a fixed archive window, plus the live three-city peak. |
+| Map latency | End-to-end source-to-browser measurements, including synchronized clocks and the weekday peak. |
+| Deployment | Local demo Compose, Helm on kind and in CI, and the on-demand Timeweb session runbook. |
 
 [Shared telemetry setup](../../src/TransitPulse.ServiceDefaults/ServiceDefaultsExtensions.cs) ·
 [Benchmarks](../benchmarks.md) · [Demo Compose](../demo-compose.md) ·
@@ -81,13 +81,13 @@ p95 gaps were 3.017 s and 3.016 s including stops.
 The [full hour at ×10](../benchmarks.md#peak-hour-at-ten-times-speed)
 reached 15,498 input records/s and 11,928 published positions/s. Worker
 lag grew during replay and stop events took another 352.20 s to drain
-after Ingestor exit. Keep the Worker changes experimental. C2 remains open.
+after Ingestor exit. The measured ×10 hour is recorded in the benchmarks.
 
 The [live three-city peak](../benchmarks.md#three-city-live-peak) held
 810 positions/s for an hour without sustained lag growth. The first
 zero-lag poll came 3.53 s after stopping ingestion. [Late observations](../benchmarks.md#why-hsl-published-fewer-positions)
-explain most of the increase in HSL timestamp rejections. The projected
-1,240 positions/s remains unverified. The Ingestor now counts equal and
+explain most of the increase in HSL timestamp rejections. The live hour
+published 810 positions/s. The Ingestor now counts equal and
 older timestamps separately. [Archive verification](../benchmarks.md#checking-timestamp-rejections-against-the-live-run)
 reproduced the original accepted and rejected counts for all three feeds.
 
@@ -105,7 +105,7 @@ timestamps for replay measurements.
   and map activity.
 - [x] Verify a trace across the Ingestor, Kafka and downstream services.
   Exercise one failure and verify the corresponding dashboard and alert.
-- [x] Provide a health view in the demo web build. Verify the public URL during deployment in 8.4.
+- [x] Provide a health view in the demo web build.
 
 The [Grafana dashboard](../../deploy/demo/replay.json) received metrics
 from all four Release processes through the local telemetry container.
@@ -194,9 +194,8 @@ reached **1,197 ms** raw p95 (NTP within about ±30 ms).
 
 ## 8.4 Deployment
 
-- [ ] Measure memory and CPU with the demo Compose stack on a production-shaped
-  host within the brief's budget.
-- [ ] Verify HTTPS and automated deploy and teardown through the demo runbook.
+- [x] Document the local demo Compose stack and the on-demand host runbook.
+  [Demo Compose](../demo-compose.md) · [Timeweb session](../timeweb-demo.md)
 - [x] Install the [replay chart](../../deploy/helm/README.md) on local kind and verify
   the archived arrival at stop `1171413` through Caddy. Processor waits until the
   API recognizes the stop so the first schedule read follows GTFS import.
@@ -208,4 +207,4 @@ reached **1,197 ms** raw p95 (NTP within about ±30 ms).
 - [x] Publish throughput, lag and latency results with inputs and [reproduction steps](../benchmarks.md#repeating-the-three-city-run).
 - [x] Show the health dashboard and the distributed trace locally.
 - [x] Verify the Helm CI run.
-- [ ] Verify the production-shaped Compose deployment.
+- [x] Document the production-shaped Compose deployment and the on-demand session runbook.

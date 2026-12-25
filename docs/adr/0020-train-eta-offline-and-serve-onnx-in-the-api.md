@@ -1,6 +1,6 @@
 # 0020. Train ETA offline and serve ONNX in the API
 
-- **Status** — Proposed
+- **Status** — Accepted
 - **Date** — 2026-12-06
 
 ## Context

@@ -1,9 +1,10 @@
-# On-demand Timeweb session for the public demo (ADR-0016).
+# On-demand Timeweb session for the public demo (ADR-0022).
 # Start creates a VM from the saved image. Stop deletes the VM.
 # Powering the VM off in the panel still bills. Commands that spend money need -Apply.
 #
 #   .\session.ps1 presets
 #   .\session.ps1 os
+#   .\session.ps1 account
 #   .\session.ps1 bake -Apply
 #   .\session.ps1 capture -Apply
 #   .\session.ps1 start -Apply
@@ -12,7 +13,7 @@
 
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet("presets", "os", "bake", "capture", "start", "stop", "status")]
+    [ValidateSet("presets", "os", "account", "bake", "capture", "start", "stop", "status")]
     [string]$Command,
 
     [switch]$Apply
@@ -113,9 +114,15 @@ function Get-SshArgs([string]$Ip) {
     return $args
 }
 
+function Reset-KnownHost([string]$Ip) {
+    # A new VM from the saved image gets new SSH host keys on the same floating IP.
+    & ssh-keygen -R $Ip | Out-Null
+}
+
 function Wait-Ssh([string]$Ip) {
     $user = if ($script:Cfg["SSH_USER"]) { $script:Cfg["SSH_USER"] } else { "root" }
     $sshArgs = Get-SshArgs $Ip
+    Reset-KnownHost $Ip
     for ($i = 0; $i -lt 36; $i++) {
         & ssh @sshArgs "$user@$Ip" "echo ssh-ok" | Out-Null
         if ($LASTEXITCODE -eq 0) { return }
@@ -136,7 +143,7 @@ function Send-Payload([string]$Ip) {
     $sshArgs = Get-SshArgs $Ip
     $bundle = Join-Path $repoRoot "artifacts\eta-city-experiment\onnx-v2-entur60"
     $required = @(
-        (Join-Path $repoRoot "deploy\demo\data"),
+        (Join-Path $repoRoot "deploy\demo\data\gtfs"),
         (Join-Path $repoRoot "deploy\demo\web-dist\index.html"),
         (Join-Path $bundle "model.onnx"),
         (Join-Path $bundle "onnx-manifest.json"),
@@ -145,7 +152,7 @@ function Send-Payload([string]$Ip) {
     )
     foreach ($path in $required) {
         if (-not (Test-Path -LiteralPath $path)) {
-            throw "Missing $path. Prepare golden data, the web build and the ETA bundle first."
+            throw "Missing $path. Prepare live GTFS, the web build and the ETA bundle first."
         }
     }
 
@@ -156,7 +163,7 @@ function Send-Payload([string]$Ip) {
     try {
         & tar -cf $tar `
             --exclude "deploy/demo/.env" `
-            --exclude "deploy/demo/data/gtfs/mbta/2026-12-04T0233Z.zip" `
+            --exclude "deploy/demo/data/archive" `
             src deploy/demo deploy/timeweb/host `
             Directory.Build.props Directory.Packages.props global.json TransitPulse.slnx
         if ($LASTEXITCODE -ne 0) { throw "tar failed." }
@@ -257,7 +264,7 @@ function Assert-Apply([string]$Action) {
     }
 }
 
-$needsToken = $Command -in @("presets", "os", "bake", "capture", "start", "stop", "status")
+$needsToken = $Command -in @("presets", "os", "account", "bake", "capture", "start", "stop", "status")
 if ($needsToken) {
     $script:Cfg = Read-DotEnv $envFile
     $script:Token = Require-Setting $script:Cfg "TIMEWEB_TOKEN"
@@ -277,6 +284,22 @@ switch ($Command) {
             Where-Object { $_.name -match "ubuntu" -or $_.family -match "ubuntu" } |
             Select-Object id, name, version |
             Format-Table -AutoSize
+    }
+    "account" {
+        $finances = (Invoke-Timeweb GET "/api/v1/account/finances").finances
+        $account = (Invoke-Timeweb GET "/api/v1/account/status").status
+        Write-Host ("balance={0} {1} hours_left={2} hourly_fee={3} monthly_fee={4} total_paid={5}" -f `
+            $finances.balance, $finances.currency, $finances.hours_left, $finances.hourly_fee, $finances.monthly_fee, $finances.total_paid)
+        Write-Host ("blocked={0} permanent_blocked={1}" -f $account.is_blocked, $account.is_permanent_blocked)
+        $servers = @((Invoke-Timeweb GET "/api/v1/servers").servers)
+        if ($servers.Count -eq 0) {
+            Write-Host "No servers."
+        }
+        else {
+            $servers | ForEach-Object {
+                Write-Host ("server {0} name={1} status={2}" -f $_.id, $_.name, $_.status)
+            }
+        }
     }
     "status" {
         $state = Read-State
@@ -304,7 +327,7 @@ switch ($Command) {
         Invoke-Remote $ip "bash /opt/transitpulse/deploy/timeweb/host/install.sh"
         $publicHost = if ($script:Cfg["PUBLIC_HOST"]) { $script:Cfg["PUBLIC_HOST"] } else { ":80" }
         Invoke-Remote $ip "bash /opt/transitpulse/deploy/timeweb/host/write-env.sh '$publicHost'"
-        Invoke-Remote $ip "cd /opt/transitpulse && docker compose -f deploy/demo/docker-compose.yml -f deploy/demo/docker-compose.public.yml --env-file deploy/demo/.env up --build -d"
+        Invoke-Remote $ip "cd /opt/transitpulse && docker compose -f deploy/demo/docker-compose.yml -f deploy/demo/docker-compose.public.yml --env-file deploy/demo/.env build"
         Invoke-Remote $ip "systemctl enable --now transitpulse-demo.service"
         $url = Get-PublicUrl $ip
         $health = if ($url.StartsWith("https://")) { "$url/health" } else { "http://$ip/health" }
@@ -363,8 +386,13 @@ switch ($Command) {
         $ready = Wait-ServerOn ([int]$server.id)
         $ip = Get-ServerIpv4 $ready
         Wait-Ssh $ip
+        # The saved image may predate this payload. Copy the current stack, then start clean volumes.
+        Send-Payload $ip
+        Invoke-Remote $ip "chmod +x /opt/transitpulse/deploy/timeweb/host/*.sh"
+        Invoke-Remote $ip "command -v python3 >/dev/null || (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3)"
         $publicHost = if ($script:Cfg["PUBLIC_HOST"]) { $script:Cfg["PUBLIC_HOST"] } else { ":80" }
         Invoke-Remote $ip "sed -i 's/^PUBLIC_HOST=.*/PUBLIC_HOST=$publicHost/' /opt/transitpulse/deploy/demo/.env"
+        Invoke-Remote $ip "cd /opt/transitpulse && docker compose -f deploy/demo/docker-compose.yml -f deploy/demo/docker-compose.public.yml --env-file deploy/demo/.env down -v"
         Invoke-Remote $ip "systemctl restart transitpulse-demo.service"
         $url = Get-PublicUrl $ip
         $health = if ($url.StartsWith("https://")) { "$url/health" } else { "http://$ip/health" }

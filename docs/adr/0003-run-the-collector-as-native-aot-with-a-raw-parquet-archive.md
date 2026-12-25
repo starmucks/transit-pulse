@@ -35,4 +35,4 @@ Publish the Ingestor as a **single Native AOT binary run by systemd** (automatic
 - A graceful stop loses nothing. A crash or power loss loses the open hour of each feed, because a Parquet file without a footer is unreadable. We accept losing up to one hour per crash; leftover `.tmp` files are handled in task 1.3.
 - A new trim problem inside Parquet.Net would be hidden by the suppressed summary warning. Only the native self-test in CI guards against this.
 - Raw payloads are opaque in the archive: any analysis has to go through the adapters, which is acceptable because replay goes through them anyway.
-- Phase A and phase B deploy differently (systemd and compose). This is accepted until stage 8.
+- Phase A and phase B deploy differently (systemd and compose).

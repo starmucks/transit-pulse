@@ -1,6 +1,6 @@
 # Stage 7 — Arrival predictions on the map
 
-> **Status** — Implementation merged, acceptance recorded · **Brief** — C6, §§6.7 and 10
+> **Status** — Closed 2026-12-09 · **Brief** — C6, §§6.7 and 10
 
 ## Goal
 

@@ -50,7 +50,7 @@ this design is in use.
 - One loop and the event-time buffer keep cross-partition comparisons deterministic and lock-free. The buffer holds only
   positions not yet behind the slowest active partition's watermark.
 - A rebalance drops comparisons involving moved partitions; a continuing episode must satisfy the 30-second entry rule
-  again. Stage 2.10 will snapshot vehicle and episode state together with offsets.
+  again. Checkpointing snapshots vehicle and episode state together with offsets (ADR-0014).
 - Running several Processor instances undercounts bunching between vehicles assigned to different processes. Deployment
   must remain a singleton until progress is repartitioned by route or an equivalent shared-state design supersedes this
   ADR.

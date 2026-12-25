@@ -3,6 +3,7 @@
 set -euo pipefail
 
 cd /opt/transitpulse
+bash /opt/transitpulse/deploy/timeweb/host/refresh-gtfs.sh
 docker compose \
   -f deploy/demo/docker-compose.yml \
   -f deploy/demo/docker-compose.public.yml \
