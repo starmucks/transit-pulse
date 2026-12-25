@@ -81,10 +81,8 @@ incidents ──► API ──► web: слой карты + панель опе
 - Replay of the 2026-11-26 19:00–19:58 UTC HSL window used Processor enrichment, the archived 2026-11-25 GTFS snapshot and the corrected baseline. Across the window and its available history, 382,938 warm rows were written, including 341,809 schedule matches and 12,432 delay fallbacks. The detector found no incident at its default thresholds in this window. [Mobility Database HSL archive](https://mobilitydatabase.org/feeds/gtfs/mdb-865)
 - A replay of archived HSL HFP positions from 2026-10-27 06:00–07:00 UTC passed through the normalizer and Processor. The replay wrote 23,404 warm positions. Processor used source route and delay values because the available GTFS snapshot did not cover October 27. At 07:00 UTC, the Worker used its default thresholds and the absolute-delay rule for a thin baseline to create `hsl/1025+1030/20261027T0645Z`. The two routes averaged 382 seconds of delay. The incident was `unconfirmed` in the offline replay. Chrome opened its details from the MapLibre marker 2 seconds after the API returned it.
 
-### 5.7 Опционально: 4-й город + ADR push vs pull (#106)
-- [x] Deferred to the backlog. [#106](https://github.com/starmucks/transit-pulse/issues/106) stays open.
-
-**Готово, когда:** (если берём) ADR Accepted и 4-й feed на карте; иначе issue переносится или остаётся бэклогом.
+### 5.7 Четвёртый город
+- [x] Продукт покрывает Хельсинки, Берген и Бостон. Четвёртый город в этап не входил.
 
 ## Критерии приёмки этапа (бриф §10)
 

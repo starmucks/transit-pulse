@@ -1,9 +1,10 @@
 # Timeweb on-demand demo
 
-Public demo host for [ADR-0016](adr/0016-run-the-public-demo-on-demand-with-archive-replay.md).
+Public demo host for [ADR-0022](adr/0022-run-the-public-demo-live-and-refresh-gtfs-on-start.md).
 The stack is the local [demo Compose](demo-compose.md) plus
 [`deploy/demo/docker-compose.public.yml`](../deploy/demo/docker-compose.public.yml).
-Replay of the golden hour is the default. Training and the full archive stay on the PC.
+The public map is live. Bake and every Start download the current GTFS zips and
+stop if today is not covered. Training and the full archive stay on the PC.
 
 Timeweb bills every existing server, including a server that is powered off.
 Panel **Start / Stop** does not end the charge. **Start** in this runbook creates a VM
@@ -62,7 +63,7 @@ Confirm the order form before paying: the storefront switch includes IPv4 by def
 ```
 
 5. Put the NL-80 preset id, an Ubuntu 24.04 OS id and the SSH key id into `.env`.
-6. Prepare the local demo payload: golden data, `web` build into `deploy/demo/web-dist`,
+6. Prepare the local demo payload: current GTFS from `prepare-golden.ps1`, `web` build into `deploy/demo/web-dist`,
    and the ETA files `model.onnx`, `onnx-manifest.json`, `feature-schema.json`,
    `training-manifest.json` under `artifacts/eta-city-experiment/onnx-v2-entur60`.
 7. Point a domain A record at the public IPv4 before expecting HTTPS.
@@ -78,7 +79,8 @@ cd deploy/timeweb
 ```
 
 `bake` creates an Ubuntu VM, copies the demo payload, installs Docker, builds the images
-and waits for `/health`. Open the printed URL and check the map.
+and starts the unit. Start downloads GTFS, checks that today is covered, then waits
+for `/health`. Open the printed URL and check the live map.
 
 ```powershell
 .\session.ps1 capture -Apply
@@ -101,7 +103,8 @@ Measure it in the panel after the first capture.
 ```
 
 `start` creates NL-80 from `TIMEWEB_IMAGE_ID`, attaches `TIMEWEB_PUBLIC_IP` when set,
-and waits until `/health` is healthy. The saved unit starts Compose on boot.
+copies the current payload, clears the demo volumes, refreshes GTFS and waits until
+`/health` is healthy. The saved unit starts Compose on boot.
 
 `stop` deletes the VM recorded in `.state.json`. It does not use the panel power button.
 With `KEEP_PUBLIC_IP=true` the address remains and keeps billing at 200 ₽ / month.

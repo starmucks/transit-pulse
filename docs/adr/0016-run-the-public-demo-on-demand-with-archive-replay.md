@@ -1,15 +1,14 @@
 # 0016. Run the public demo on demand with archive replay
 
-- **Status:** Accepted
+- **Status:** Superseded by [0022](0022-run-the-public-demo-live-and-refresh-gtfs-on-start.md)
 - **Date:** 2026-11-25
 
 ## Context
 
 Phase A kept a cheap always-on VPS only for the raw Parquet archive. That host has repeatedly lost data to
 network flaps, CPU overcommit and emergency reboots; paying for another always-on collector is a poor return once the
-local archive already holds enough history for a first ML train/eval split (brief §10 stage 6). The brief still needs a
-**production-shaped** public demo (compose, HTTPS, ~4 GB RAM budget in §5.1 phase B), but not a machine that runs for
-months. Live MQTT/HTTP on an unknown pay-per-use host can fail the same way the collector did; the archive and Ingestor
+local archive already holds enough history for a first ML train/eval split (brief §10 stage 6). The public demo is a
+**production-shaped** compose stack for a session, not a machine that runs for months. Live MQTT/HTTP on an unknown pay-per-use host can fail the same way the collector did; the archive and Ingestor
 replay already exist to demonstrate without the source.
 
 ## Decision
@@ -39,5 +38,5 @@ replay already exist to demonstrate without the source.
 - Images and a **small** golden replay set live in a registry or release artifact; the multi-tens-of-GB PC archive never
   goes to the demo host.
 - Online model refresh from fresh days stops when phase A ends; seasonal drift is accepted for the published eval table.
-- Stage 3 still accepts locally first; task 3.9 implements this ADR when the local demo is stable.
-- Development must not stop collection **accidentally**; ending phase A is an explicit author action under this ADR.
+- The local demo compose stack and the on-demand host runbook implement this ADR.
+- Phase A ended under this ADR. The PC archive is the source of truth for replay and model training.

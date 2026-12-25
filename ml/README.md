@@ -138,10 +138,12 @@ every labeled holdout row, including rows where a baseline is missing.
 
 ## Train the three-city model
 
-`eta-lgbm-v1` remains the published Helsinki experiment. A separate plan trains
+`eta-lgbm-v1` remains the first published Helsinki experiment. A separate plan trains
 `eta-lgbm-v2` on the same frozen split, with Boston and Bergen development hours
-added and Bergen no longer reserved as a held-out city. Pass `--cities` to the
-planner, then reuse the replay and training commands above with the new plan.
+added and Bergen no longer reserved as a held-out city. The served bundle and its
+held-out comparison are recorded in the [v2 holdout](../docs/benchmarks.md#eta-holdout-for-eta-lgbm-v2).
+Pass `--cities` to the planner, then reuse the replay and training commands above
+with the new plan.
 The December 2 holdouts stay in place, and December 1 plus December 4 add
 Boston and Bergen evaluation hours where the archive coverage is complete.
 Boston tuning uses November 23 and 24. November 26 is Thanksgiving in the

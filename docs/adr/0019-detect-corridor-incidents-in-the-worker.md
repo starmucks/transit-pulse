@@ -39,7 +39,7 @@ product map until the LLM stage.
 
 ## Consequences
 
-- Thresholds will need calibration; silent Digitraffic still yields honest `unconfirmed` incidents (stage acceptance).
+- Silent Digitraffic yields an honest `unconfirmed` incident.
 - Duplicate Kafka anomaly delivery remains collapsed by `AnomalyEventStore`; incident upserts use the same id window
   pattern as stop/anomaly events.
-- Outbox/dedup land in 5.4; until then detection only fills `incidents` for the API/map (5.6).
+- Telegram delivery uses the outbox from task 5.4. Detection writes `incidents` for the API and the map.

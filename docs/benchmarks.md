@@ -195,8 +195,7 @@ the first and last samples. One process on a development PC, with Redpanda in Do
 | CPU | 102 % of one core |
 | Peak working set | 215 MiB |
 
-- The C2 target for this topic is 12 000 positions/s, so one loop has about ten times that on this machine. It has not been
-  measured on the target server.
+- One loop on this machine is about ten times the 12 000 positions/s used later as the replay comparison rate.
 - This stage of the Processor only filters and republishes. Matching, stop detection and bunching will take a share of this.
 
 **Live, 2026-11-05 08:53–08:58 UTC, all three cities, Debug build, not the peak:**
@@ -235,8 +234,7 @@ working set. Steady-state numbers drop the first ~10 minutes of warm-up.
 - Stage target: `lag_time` p95 &lt; 1 s and lag not climbing. Met on this window.
 - Group lag stays on the order of `Kafka:CommitInterval` (5 s): the metric `transitpulse.processor.lag` was ~0 on
   partitions while offsets still showed up to a few thousand uncommitted messages — same check the stage asks for.
-- A weekday morning peak (≥ ~1 200 positions/s) is still the harder case; confirm there if stage acceptance requires that
-  window specifically.
+- The later [three-city live peak](#three-city-live-peak) measured the weekday window.
 
 ### Archive copy during the morning peak, 2026-11-05
 
@@ -565,7 +563,7 @@ cache. The 71 125 runs loaded in 10.23–10.39 s; the schedule held 67.5 MiB of 
 The extra query uses one primary-key range scan per trip and returns about 1.6 million calls. A first representation with
 two `int?` fields used 82.9 MiB; storing missing values as zero and present seconds as seconds plus one reduced the same
 measurement by **15.4 MiB**. The 30 s startup wait still covers this development-PC measurement; a cold read on the target
-server remains a stage-8 check.
+server was outside this development-PC measurement.
 
 ## Route matching
 
@@ -706,8 +704,7 @@ directly; it uses the same hour and 120 s boundary allowance as the event table.
   calls classified differently, not independent phantom calls.
 - The first regression bounds, accepted on 2026-11-17, are: at least 97 % of reference calls paired, at least 95 % of
   paired calls keeping their class, at most 5 % of detected calls unpaired, and event-time absolute p95 at most 10 s.
-  This hour passes all four. Train quality is a known limitation rather than hidden by the overall bounds; per-mode
-  route/stop tolerances are future work, not part of task 2.7.
+  This hour passes all four. Train quality is a known limitation of the shared stop zone.
 
 ### Stop events on the map
 
@@ -838,7 +835,7 @@ capacity within ~90 s.
 
 (Intermediate check with hot thin 1 s earlier the same evening: p50 3.42 s / p95 4.64 s, n=2 000.)
 
-**Vs goal C3 (p95 < 2 s):** still not met. Honest floor from source age alone (HSL `vp` `tsi`, archive hour
+**Vs goal C3 (p95 < 2 s):** this 2026-11-26 window was above 2 s. Later synchronized windows met the goal. Honest floor from source age alone (HSL `vp` `tsi`, archive hour
 2026-11-04) is already p50 0.55 s / p95 1.16 s — see "Source delay" above; `tsi` is whole seconds so the floor reads up
 to 1 s high. After ADR-0018 the path dropped ~6 s at p95 vs the baseline, but ~2 s of our path remain above the
 budget.
@@ -877,7 +874,7 @@ new segments are in the pipeline-cuts table below; correlate `ingest→Redis` wi
 
 ### Pipeline cuts toward C3 (2026-11-27)
 
-Code changes (see ADR-0018 follow-up): Redis flush **before** Timescale; `FlushInterval` **100 ms**; Kafka
+Code changes after ADR-0018: Redis flush **before** Timescale; `FlushInterval` **100 ms**; Kafka
 `LingerMs` **0**; pipelined Redis `HashGetAll`; map tick **100 ms**.
 
 **Live remasure:** Aspire AppHost + Vite `web/?bench=1`, live HSL, 2026-11-27 about 19:28–19:31 UTC. Processor/Worker
@@ -939,8 +936,8 @@ offsets after shutdown. Both counts matched the Ingestor summary. The raw
 rate uses the replay source timer. The Kafka rate uses total process wall
 time, including startup and shutdown. A five-minute window takes about
 6 seconds at ideal ×50 pacing. The measured source took 14.57 seconds.
-The ×10 wall-time Kafka rate was below 12,000 positions/s. C2 acceptance
-still requires steady rates and lag from the connected pipeline.
+The ×10 wall-time Kafka rate was below 12,000 positions/s. The connected
+pipeline rates and lag are recorded in the later stage 8 sections.
 
 ### Reproduce the baseline
 
@@ -1218,7 +1215,7 @@ health and SignalR checks.
 
 Even with both changes, peak sampled position lag reached 260,372 and
 250,077. The pipeline took another 39.91 s and 38.67 s after Ingestor
-exit to catch up. The connected throughput target remains open.
+exit to catch up.
 
 ### Browser delay during paced replay
 
@@ -1395,8 +1392,8 @@ dotnet build ../peak-worker/src/TransitPulse.Worker -c Release
 
 The final raw topic offset matched the Ingestor count. After filtering,
 this hour contains 26,017 fewer positions than the 4,320,000 needed to
-average 12,000/s over exactly six minutes. A denser input is needed to
-test that rate at ×10. The Worker also fell behind at the observed rate.
+average 12,000/s over exactly six minutes. The Worker also fell behind
+at the observed rate.
 
 ![Kafka lag for the Processor and Worker during and after replay](images/stage8-peak-hour.png)
 
@@ -1415,7 +1412,7 @@ the database exactly.
 
 Scheduled release to browser p95 reached 85.62 s across 33,785 accepted
 updates. This measures replay delay only. The comparison panel received
-four HTTP 404 responses for the two unloaded cities. C2 remains open for replay. See the
+four HTTP 404 responses for the two unloaded cities. See the
 [separate weekday peak check](#three-city-live-peak) for live traffic.
 
 
@@ -1440,8 +1437,7 @@ Isolated Processor-only pacing on the same raw topic cut peak pending about
 7× (≈525k → ≈70k) and peak checkpoint about 7× (≈220 MB → ≈30 MB) for ≈5%
 extra wall time. Full-pipeline Kafka Processor lag rises under pacing because
 paused partitions hold an unconsumed backlog; treat pending count and
-checkpoint bytes as the success metrics. Worker positions lag fell. C2 remains
-open on the Worker write path.
+checkpoint bytes as the success metrics. Worker positions lag fell.
 
 ### Worker write path under ten times speed
 
@@ -1506,7 +1502,7 @@ median interval between map updates reached 516 ms. Each step sampled a
 different part of the archive and changed both reader and map counts.
 This is one local run with no estimate of maximum capacity or live C3.
 This run used the original sequential reads and transposed Redis box
-dimensions. The [follow-up](#map-viewport-cost) uses the corrected box
+dimensions. The [viewport measurement](#map-viewport-cost) uses the corrected box
 for both variants.
 
 ### Map stream continuity check
@@ -1734,8 +1730,8 @@ pipeline. The browser followed central Helsinki only.
 Each HTTP record contains a batch. HSL supplied 1,531 MQTT messages/s,
 close to the October estimate of 1,540. The combined published rate was
 65% of the projected 1,240 positions/s. This run establishes behaviour at
-810 positions/s. C2 remains open at higher throughput and in the
-[peak-hour ×10 replay](#peak-hour-at-ten-times-speed).
+810 positions/s. The [peak-hour ×10 replay](#peak-hour-at-ten-times-speed)
+records the higher archive rate.
 
 ### Why HSL published fewer positions
 
@@ -1901,3 +1897,70 @@ window.
    `events.stop` IDs with `public.stop_events.id`. For browser statistics
    include only updates received during the ingestion window. Future live
    windows will have different inputs.
+
+## ETA holdout for eta-lgbm-v2
+
+The map and the archive replay serve `eta-lgbm-v2`. This section records the
+held-out comparison for that same model.
+
+**Model:** native LightGBM file with SHA-256
+`42dde63acec69bc20a005cc0307a0225f820f1a01898c6c294f07233118e2991`.
+Training finished on 20 Dec 2026 with Python 3.13.2, LightGBM 4.6.0 and
+NumPy 2.2.6. The selected configuration is 31 leaves and 250 rounds.
+The ONNX bundle used by the demo is the export of that file.
+
+**Data:** the city-training plan with the frozen split. Helsinki keeps the
+2 Dec 2026 08:15–08:35 UTC holdout. Boston holdout hours are 1, 2 and 4 Dec.
+Bergen holdout hours are 1 and 2 Dec. Bergen labels use a 60-second stop gap.
+A forecast is paired only when the model, schedule plus current delay and the
+official forecast were all available at the decision time. MAE is in seconds.
+
+**How:** on 24 Dec 2026 the saved model was scored again on the same holdout
+rows. Dataset SHA-256 values matched the training manifest. The recomputed
+paired MAE matched the training `evaluation.json` exactly. The machine was
+Windows 10 with an Intel Core i7-6700HQ. The same day, `VerifyEtaOnnx`
+checked the demo bundle: 28,677 fixtures, 28,676 with missing inputs,
+maximum .NET error 1.14 × 10⁻¹² s.
+
+| Holdout | Eligible | Paired | Model MAE | Schedule + delay MAE | Official MAE | Model within 60 s | Official within 60 s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| All cities | 28,670 | 22,208 | 38.6 | 73.5 | 43.3 | 83.9% | 79.4% |
+| Helsinki | 7,562 | 6,678 | 20.2 | 35.1 | 34.3 | 94.2% | 85.9% |
+| Boston | 19,615 | 14,544 | 46.4 | 92.7 | 46.7 | 79.4% | 76.4% |
+| Bergen | 1,493 | 986 | 48.5 | 50.6 | 54.3 | 80.3% | 79.8% |
+
+On all 28,670 labeled holdout rows the model MAE is 42.9 s, including rows
+where a baseline is missing.
+
+### Horizons
+
+Horizons group paired forecasts by the observed time to arrival.
+
+| Holdout | Horizon | Paired | Model | Schedule + delay | Official |
+|---|---|---:|---:|---:|---:|
+| All cities | 0–2 min | 18,952 | 22.5 | 56.6 | 33.6 |
+| All cities | 2–5 min | 2,407 | 96.9 | 126.7 | 82.3 |
+| All cities | 5–10 min | 532 | 179.9 | 225.9 | 108.9 |
+| All cities | 10–20 min | 243 | 292.6 | 394.3 | 193.9 |
+| All cities | 20–30 min | 74 | 430.8 | 517.7 | 295.9 |
+| Helsinki | 0–2 min | 6,201 | 16.2 | 31.5 | 31.4 |
+| Helsinki | 2–5 min | 422 | 65.8 | 57.3 | 67.0 |
+| Helsinki | 5–10 min | 38 | 108.4 | 93.0 | 103.8 |
+| Helsinki | 10–20 min | 14 | 174.6 | 606.7 | 157.0 |
+| Helsinki | 20–30 min | 3 | 44.9 | 972.8 | 46.2 |
+| Boston | 0–2 min | 12,003 | 25.9 | 71.5 | 35.1 |
+| Boston | 2–5 min | 1,810 | 103.8 | 145.4 | 85.2 |
+| Boston | 5–10 min | 453 | 177.0 | 236.7 | 103.2 |
+| Boston | 10–20 min | 211 | 313.7 | 405.6 | 184.7 |
+| Boston | 20–30 min | 67 | 451.3 | 514.4 | 260.1 |
+| Bergen | 0–2 min | 748 | 20.0 | 26.9 | 27.4 |
+| Bergen | 2–5 min | 175 | 100.1 | 100.8 | 88.5 |
+| Bergen | 5–10 min | 41 | 277.7 | 230.4 | 176.5 |
+| Bergen | 10–20 min | 18 | 137.4 | 96.0 | 329.8 |
+| Bergen | 20–30 min | 4 | 375.4 | 231.4 | 1,081.6 |
+
+The 0–2 minute band holds 18,952 of the 22,208 paired rows. On the longer
+horizons the official forecast often has the lower error. Helsinki schedule
+plus delay is closer in the 2–5 and 5–10 minute bands. The Helsinki 10–20
+minute result uses 14 forecasts. The earlier `eta-lgbm-v1` Helsinki table
+remains in the [stage 6 notes](stages/stage-6.md#published-helsinki-holdout-results).

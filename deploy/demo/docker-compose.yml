@@ -1,6 +1,5 @@
-# On-demand demo stack (ADR-0016): Ingestor dual mode starts in three-city replay
-# (2026-11-04 14Z–15Z: HSL tram 9 archive slice + Entur + MBTA; full GTFS for Live).
-# prepare-golden.ps1 fills ./data. Live↔Replay when Demo__SourceSwitchEnabled on the API.
+# On-demand demo stack (ADR-0022): Ingestor dual mode starts live and does not write the archive.
+# prepare-golden.ps1 fills ./data/gtfs. Story replays stay in the web app at ?replay=eta.
 # From repo root after prepare-golden.ps1 and a web build into deploy/demo/web-dist:
 #   docker compose -f deploy/demo/docker-compose.yml --env-file deploy/demo/.env up --build
 name: transitpulse-demo
@@ -70,19 +69,17 @@ services:
         ASSEMBLY: TransitPulse.Ingestor
     environment:
       Ingestor__Mode: dual
-      Demo__InitialSource: replay
+      Demo__InitialSource: live
       ConnectionStrings__redis: redis:6379,password=${REDIS_PASSWORD:-transitpulse-demo}
       Archive__RootDirectory: /data/archive
-      Replay__From: ${REPLAY_FROM:-2026-11-04T14:00:00Z}
-      Replay__To: ${REPLAY_TO:-2026-11-04T15:00:00Z}
+      # Dual still validates replay settings at startup. The public demo never starts replay.
+      Replay__From: 2026-11-04T14:00:00Z
+      Replay__To: 2026-11-04T15:00:00Z
       Replay__Feeds__0: hsl
       Replay__Feeds__1: entur-sky-vm
       Replay__Feeds__2: mbta-vp
-      Replay__Speed: ${REPLAY_SPEED:-10}
+      Replay__Speed: 10
       Kafka__BootstrapServers: redpanda:9092
-    volumes:
-      - ./data/archive:/data/archive:ro
-    # Entur hour parquet row-groups need headroom for Zstd decompress; 384m OOMs mid-replay.
     mem_limit: 1g
     depends_on:
       redpanda:
@@ -109,8 +106,6 @@ services:
       Schedule__Feeds__1__TimeZone: Europe/Oslo
       Schedule__Feeds__2__FeedId: mbta
       Schedule__Feeds__2__TimeZone: America/New_York
-      # Live-first: omit ServiceDate so Processor uses today. For golden Replay enrichment only:
-      # set SCHEDULE_SERVICE_DATE=2026-11-04 in .env and add Schedule__ServiceDate: ${SCHEDULE_SERVICE_DATE}.
       Schedule__StartupWait: 00:02:00
     mem_limit: 1g
     restart: unless-stopped
@@ -162,7 +157,7 @@ services:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__transitpulse: Host=postgres;Port=5432;Database=transitpulse;Username=postgres;Password=${POSTGRES_PASSWORD:-transitpulse-demo}
       ConnectionStrings__redis: redis:6379,password=${REDIS_PASSWORD:-transitpulse-demo}
-      Demo__SourceSwitchEnabled: "true"
+      Demo__SourceSwitchEnabled: "false"
       Eta__BundleDirectory: /eta
     volumes:
       - ../../artifacts/eta-city-experiment/onnx-v2-entur60:/eta:ro

@@ -2,38 +2,69 @@
 
 # Transit Pulse
 
-Real-time public transport monitoring for Helsinki, Bergen and Boston. Three incompatible live feeds become one pipeline: a raw archive, stream processing, a live map, arrival forecasts and corridor incidents.
+Three live public-transport feeds, three protocols, one pipeline. Helsinki pushes MQTT JSON, Bergen sends incremental SIRI-VM XML, and Boston returns GTFS-Realtime protobuf. Every response is archived as received, replayed through the same services, and checked against recorded arrivals, operator stop events and the official forecast.
 
 [![CI](https://github.com/starmucks/transit-pulse/actions/workflows/ci.yml/badge.svg)](https://github.com/starmucks/transit-pulse/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 
-![Live Helsinki map with delay colours, city totals and the incident count](docs/images/readme-helsinki-en.png)
+## Measured results
 
-Every throughput, latency and accuracy figure on this page was measured. The method, the machine and the date sit next to the number in [docs/benchmarks.md](docs/benchmarks.md) and the stage notes.
+These figures come from the archive, the live pipeline and the same `eta-lgbm-v2` bundle that the map and the replay serve. Method, machine and date sit next to each number in [docs/benchmarks.md](docs/benchmarks.md).
 
-## Screens
+| Measurement | Result |
+|---|---|
+| Arrival forecast, three-city holdout, 22,208 paired forecasts | model **38.6 s**, schedule + delay **73.5 s**, official forecast **43.3 s** |
+| Same forecasts within 60 s of the observed arrival | model **83.9%**, official forecast **79.4%** |
+| Helsinki holdout, 6,678 paired forecasts | model **20.2 s**, official forecast **34.3 s**; within 60 s **94.2%** against **85.9%** |
+| Boston holdout, 14,544 paired forecasts | model **46.4 s**, official forecast **46.7 s** |
+| Bergen holdout, 986 paired forecasts | model **48.5 s**, official forecast **54.3 s** |
+| Forecasts 0–2 minutes before arrival, 18,952 paired | model **22.5 s**, official forecast **33.6 s**; within 60 s **94.0%** |
+| Helsinki source to browser, three-city evening run, synchronized clock, 16 Dec 2026 | p95 **1,197 ms** across 174,554 samples |
+| Helsinki source to browser, three-city weekday peak, 15 Dec 2026, host-clock corrected | p95 **1,616 ms** |
+| Helsinki source to browser, synchronized clock, off peak | p95 **1,127 ms** across 18,300 samples |
+| Stop events against the HSL reference, 4 Nov 2026 morning hour | **92.92%** of 73,104 events found; absolute p95 **7.95 s** |
+| Stopped and passed calls in that hour | **98.02%** of 43,437 HSL calls paired |
+| Calculated arrival delay against HSL `dl` | **98.33%** of 28,473 arrivals compared; **98.16%** within 30 s |
+| Three-city live run, 15 Dec 2026 | **810** published positions/s; consumer groups drained in **3.53 s** |
+| Stop events written in that hour | **103,416** distinct ids matched PostgreSQL exactly |
+| Live hour resource use | four processes averaged **1.13** cores and **694 MiB** |
+| HSL weekday peak, archive week 22–28 Oct 2026 | about **1,540** MQTT messages/s; about **81 million** messages on a weekday |
+| Raw archive volume | about **3.3 GiB** a weekday after Parquet and zstd |
+| Local k6, 60 map subscriptions and 20 HTTP readers | HTTP p95 **49 ms** |
+| Stop-event GET after the immutable catalogue cache | p95 **26 ms** |
+| ONNX bundle against LightGBM | **28,677** fixtures; .NET maximum error **1.14 × 10⁻¹² s** |
 
-![Selected bus with the next stop and the model forecast beside schedule plus delay](docs/images/readme-vehicle-en.png)
+### Arrival forecast by city
 
-A selected vehicle stays centred. The card names the next stop and, while the model bundle is enabled, shows the versioned forecast next to schedule plus current delay.
+`eta-lgbm-v2` was scored on 24 Dec 2026 from the saved model. Mean absolute error is in seconds. A forecast is paired only when the model and both baselines were available at the decision time.
 
-![Archive replay of Helsinki route 70, with the journal comparing the model and both baselines](docs/images/readme-replay-en.png)
+| Holdout | Paired forecasts | Model | Schedule + delay | Official forecast | Model within 60 s |
+|---|---:|---:|---:|---:|---:|
+| Helsinki, Boston and Bergen | 22,208 | 38.6 | 73.5 | 43.3 | 83.9% |
+| Helsinki, 2 Dec 2026, 08:15–08:35 UTC | 6,678 | 20.2 | 35.1 | 34.3 | 94.2% |
+| Boston, 1, 2 and 4 Dec 2026 | 14,544 | 46.4 | 92.7 | 46.7 | 79.4% |
+| Bergen, 1 and 2 Dec 2026 | 986 | 48.5 | 50.6 | 54.3 | 80.3% |
+| All cities, 0–2 min before arrival | 18,952 | 22.5 | 56.6 | 33.6 | 94.0% |
+| Helsinki, 0–2 min before arrival | 6,201 | 16.2 | 31.5 | 31.4 | 97.8% |
+| Boston, 0–2 min before arrival | 12,003 | 25.9 | 71.5 | 35.1 | 91.8% |
+| Bergen, 0–2 min before arrival | 748 | 20.0 | 26.9 | 27.4 | 97.1% |
 
-The replay opens paused on an archived trip. The journal records what the vehicle did, what the model saw, and where the model was closer than schedule plus delay and the official forecast.
+On the longer horizons the official forecast is often closer. In Helsinki, schedule plus delay had the lower error in the 2–5 and 5–10 minute bands. In Boston, the official forecast had the lower error from 2 to 10 minutes. The 10–20 minute Helsinki band has 14 paired forecasts. [Horizon tables](docs/benchmarks.md#eta-holdout-for-eta-lgbm-v2).
 
-![Corridor incident on routes 105 and U, with mean delay and confirmation status](docs/images/readme-incident-en.png)
+## What the engineering does
 
-An incident is a corridor, not one late vehicle. The panel shows the routes, the mean delay and whether a nearby traffic announcement confirmed it.
+**Three protocols become one vehicle model.** Helsinki pushes high-frequency MQTT JSON. Bergen answers an incremental SIRI-VM XML poll. Boston returns a full GTFS-Realtime protobuf snapshot. Adapters normalize identity, delay, occupancy and time into one `VehiclePosition`. A new city is a new adapter. The Processor, the API and the map keep that same model. [ADR-0006](docs/adr/0006-normalize-every-feed-into-one-vehicle-position-model.md)
 
-## What it does
+**The raw feed is the source of truth.** The Ingestor is a .NET 10 Native AOT service. It stores every response as received, in hourly Parquet files with zstd, before normalization. A later fix can be replayed from that archive through the same pipeline. [ADR-0003](docs/adr/0003-run-the-collector-as-native-aot-with-a-raw-parquet-archive.md)
 
-- **Live map.** Helsinki, Bergen and Boston share one map. Vehicles arrive over SignalR, coloured by delay. A stop card shows the timetable and recent observed calls. A vehicle card shows the next stop and, when a model bundle is enabled, a versioned arrival forecast.
-- **Three feed styles, one model.** Helsinki pushes MQTT JSON, Bergen sends incremental SIRI-VM XML, and Boston returns GTFS-Realtime protobuf. A new city is a new adapter. The Processor, API and map stay unchanged.
-- **Stops, delay and bunching.** The Processor matches each position to a scheduled trip, detects arrivals, departures and passes, and flags vehicles of the same route that have closed up.
-- **Archive and replay.** Every response is stored as received, in hourly Parquet files. The same pipeline can replay that archive, so a fix can be checked without the live feeds.
-- **ETA replay.** Five archived trips compare the model, the official forecast and schedule plus current delay, then show the observed arrival. [How to open a replay](web/README.md#eta-replay).
-- **Incidents and alerts.** A corridor is flagged when several routes are unusually late together. Helsinki can be confirmed by a nearby traffic announcement. Telegram delivery uses an outbox, so a redelivered alert does not send a second message.
+**Stream processing keeps trip state.** The Processor matches each position to a scheduled trip and route shape, detects arrivals, departures and passes, enriches delay, and flags bunching. State and the next Kafka offsets are written together to Redis before those offsets are committed, so a restart resumes from the same history. Stop events stored in Postgres use deterministic ids, so a repeated event updates the same row. [ADR-0014](docs/adr/0014-checkpoint-processor-state-before-committing-offsets.md)
+
+**The live map reads a hot path.** Redis holds the current vehicle positions. The API reads the subscribed viewport, and SignalR sends only the vehicles that changed in that area. Timescale keeps thinned history for later queries. [ADR-0017](docs/adr/0017-stream-map-vehicles-as-viewport-deltas.md) · [ADR-0018](docs/adr/0018-separate-hot-redis-cadence-from-warm-timescale-thinning.md)
+
+**The arrival model is trained offline and served as ONNX.** The API returns a versioned `eta-lgbm-v2` forecast next to schedule plus current delay. The published comparison uses the same decision time for the model, that baseline and the official forecast. [ADR-0020](docs/adr/0020-train-eta-offline-and-serve-onnx-in-the-api.md) · [ml/README.md](ml/README.md)
+
+**An incident is a corridor.** The Worker looks for several routes that are unusually late together. Helsinki can be confirmed by a nearby traffic announcement. Telegram delivery goes through a PostgreSQL outbox, so a redelivered alert does not send a second message. [ADR-0019](docs/adr/0019-detect-corridor-incidents-in-the-worker.md)
 
 ## Architecture
 
@@ -59,37 +90,19 @@ flowchart TB
   worker --> clients
 ```
 
-The system has four deployable units: Ingestor, Processor, Worker and API. Inside them the code is a modular monolith. Redis holds the hot map state. PostgreSQL with TimescaleDB and PostGIS holds schedules, stop events and warm position history. Decisions that changed the shape of the system are recorded as [architecture decision records](docs/adr/).
+Four deployable units run as a modular monolith: Ingestor, Processor, Worker and API. Redis holds the hot map state. PostgreSQL with TimescaleDB and PostGIS holds schedules, stop events and warm position history. [ADR-0009](docs/adr/0009-build-a-modular-monolith-with-four-deployable-units.md). The other decisions are in [docs/adr](docs/adr/).
 
-## Measured results
+## What the running system shows
 
-### Arrival forecasts
+![Live Helsinki map with delay colours, city totals and the incident count](docs/images/readme-helsinki-en.png)
 
-The published comparison is `eta-lgbm-v1` on a frozen holdout. Mean absolute error is in seconds. A forecast is paired only when the model and both baselines were available at the decision time.
+![Selected bus with the next stop and the model forecast beside schedule plus delay](docs/images/readme-vehicle-en.png)
 
-| Holdout | Paired forecasts | Model | Schedule + delay | Official forecast |
-|---|---:|---:|---:|---:|
-| Helsinki, 2 Dec 2026, 08:15–08:35 UTC | 6,678 | 20.0 | 35.1 | 34.3 |
-| Helsinki, Boston and Bergen, first experiment | 10,504 | 34.8 | 56.0 | 40.8 |
+![Archive replay of Helsinki route 70, with the journal comparing the model and both baselines](docs/images/readme-replay-en.png)
 
-On the Helsinki holdout the model was closer overall. The official forecast and schedule plus delay were closer in several longer horizons, and the 10–20 minute band has only 14 paired forecasts. On the Boston rows of the first experiment the official forecast had the lower error: 52.6 s against 60.9 s for the model. [Horizon table](docs/stages/stage-6.md#published-helsinki-holdout-results) · [city table](docs/stages/stage-6.md).
+![Corridor incident on routes 105 and U, with mean delay and confirmation status](docs/images/readme-incident-en.png)
 
-The checked-in replay stories and the demo compose file use the later `eta-lgbm-v2` bundle. That bundle does not yet have a published holdout table, so the figures above stay on v1.
-
-### Latency, load and stops
-
-| Measurement | Result |
-|---|---|
-| Helsinki source to browser, synchronized clock, 16 Dec 2026 | p95 **1,197 ms** across 174,554 samples |
-| Three-city weekday peak, 15 Dec 2026, host-clock corrected | source to browser p95 **1,616 ms** |
-| Local k6, 60 map subscriptions and 20 HTTP readers | HTTP p95 **49 ms** |
-| HSL stop events, weekday morning hour, 4 Nov 2026 | **92.92%** of 73,104 reference events found; absolute p95 **7.95 s** |
-| HSL weekday peak, archive week 22–28 Oct 2026 | about **1,540** MQTT messages/s |
-| Three-city live run, 15 Dec 2026 | **810** published positions/s |
-
-The 15 December run kept up with the live three-city feed. A replay of a peak hour at ten times speed is recorded separately, and that throughput goal is still open. [Benchmarks](docs/benchmarks.md) · [k6 chart](docs/images/stage8-k6.png).
-
-![Map update rate and p95 gap during the local k6 steps](docs/images/stage8-k6.png)
+The live map covers Helsinki, Bergen and Boston. A vehicle card shows the next stop and the current model forecast. The archive replay plays one trip and records where the model was closer than schedule plus delay and the official forecast. [Map and replay notes](web/README.md)
 
 ## Data sources
 
@@ -123,7 +136,7 @@ dotnet run --project src/TransitPulse.AppHost
 
 PostgreSQL writes the password into its data volume on first start. Changing the secret later also needs `docker volume rm transit-pulse-postgres`, which deletes the local database.
 
-The AppHost runs the Ingestor in `full` mode, the Processor, the Worker, the API and the Vite map. Frontend notes: [web/README.md](web/README.md). A local compose stack with archive replay is described in [docs/demo-compose.md](docs/demo-compose.md). There is no public demo URL yet. The on-demand host runbook is [docs/timeweb-demo.md](docs/timeweb-demo.md).
+The AppHost runs the Ingestor in `full` mode, the Processor, the Worker, the API and the Vite map. A local compose stack with the live map is described in [docs/demo-compose.md](docs/demo-compose.md).
 
 <details>
 <summary>Ingestor modes and archive tools</summary>

@@ -17,9 +17,6 @@ redis="$(openssl rand -hex 16)"
 cat > "${env_file}" <<EOF
 POSTGRES_PASSWORD=${postgres}
 REDIS_PASSWORD=${redis}
-REPLAY_FROM=2026-11-04T14:00:00Z
-REPLAY_TO=2026-11-04T15:00:00Z
-REPLAY_SPEED=10
 PUBLIC_HOST=${public_host}
 EOF
 chmod 600 "${env_file}"

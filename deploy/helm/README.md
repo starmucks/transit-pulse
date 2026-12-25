@@ -1,7 +1,7 @@
 # Replay on kind
 
 This chart runs one short HSL replay in a disposable namespace. It checks Kubernetes
-packaging for Stage 8. The [public demo](../demo/README.md) still uses Compose under ADR-0016.
+packaging for Stage 8. The [public demo](../demo/README.md) still uses Compose under ADR-0022.
 
 ## Run locally
 

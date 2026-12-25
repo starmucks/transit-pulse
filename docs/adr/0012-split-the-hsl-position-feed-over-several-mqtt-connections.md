@@ -54,7 +54,7 @@ How failures are handled:
 ## Alternatives considered
 
 - **Move to another server.** It removes the cause instead of working around it, but it costs money and a
-  reinstall. This stays open for stage 3, when the live map needs the same network.
+  reinstall. The live map uses the same outbound network path.
 - **Split by mode** (bus ×2, tram, rest), as in the test. Trams stop at night, and a tram-only connection was silent
   for up to 61 min. It would reconnect every minute and trip the drop alarm.
 - **Split by direction only** (two connections). The filters would cover every mode by construction, but each flow
