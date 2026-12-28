@@ -12,6 +12,12 @@ from a saved image. **Stop** deletes that VM. The image stays on the account.
 
 Do not create, capture or delete a paid server until that action is explicitly approved.
 
+Timeweb counts every cloud-server create in a rolling day, including VMs that were
+already deleted. After three creates, the fourth create needs a full month of that
+tariff on the account balance. Otherwise the new VM stays `no_paid` and never gets
+an IP. The limit resets automatically after 24 hours. Bake and every Start each
+count as one create. Confirmed by Timeweb support on 2026-12-27.
+
 ## Tariff
 
 Use Amsterdam **Premium NL-80**: 4 vCPU, 8 GB RAM, 80 GB NVMe, 1 Gbit/s.
@@ -78,21 +84,28 @@ cd deploy/timeweb
 .\session.ps1 bake -Apply
 ```
 
-`bake` creates an Ubuntu VM, copies the demo payload, installs Docker, builds the images
-and starts the unit. Start downloads GTFS, checks that today is covered, then waits
-for `/health`. Open the printed URL and check the live map.
+`bake` creates an Ubuntu VM, copies the build context and runtime files, installs Docker,
+builds the images and starts the unit. The copy skips local `bin`/`obj` folders and keeps
+only the newest complete GTFS zip of each feed. If `deploy/timeweb/caddy-backup` holds a
+saved Caddy certificate, bake restores those volumes before the unit starts so the host
+does not request a new Let's Encrypt certificate. Start downloads GTFS, checks that today
+is covered, then waits for `/health`. Open the printed URL and check the live map.
 
 ```powershell
 .\session.ps1 capture -Apply
 ```
 
-`capture` stops the stack, creates an image of the system disk, deletes the bake VM
-and leaves the public IPv4 on the account when `KEEP_PUBLIC_IP=true`.
+`capture` stops the stack, drops the unused Docker build cache and demo data volumes,
+keeps the Caddy certificate volumes, saves a local copy of those volumes, creates an image
+of the system disk, deletes the bake VM and leaves the public IPv4 on the account when
+`KEEP_PUBLIC_IP=true`.
 Write the printed image id to `TIMEWEB_IMAGE_ID` and the IPv4 to `TIMEWEB_PUBLIC_IP`.
 If `PUBLIC_HOST` is a domain, set its A record to that IPv4.
 
 The image size is the disk space that was allocated, and Timeweb bills 4 ₽ per GB.
-Measure it in the panel after the first capture.
+That billed size does not shrink after files are deleted. Measure it in the panel after the first capture.
+A later bake starts from clean Ubuntu, copies only the slim payload, and capture prunes the build cache
+so a replacement image does not grow from leftover `bin`/`obj`, old GTFS zips or BuildKit layers.
 
 ## Session
 
@@ -103,16 +116,25 @@ Measure it in the panel after the first capture.
 ```
 
 `start` creates NL-80 from `TIMEWEB_IMAGE_ID`, attaches `TIMEWEB_PUBLIC_IP` when set,
-copies the current payload, clears the demo volumes, refreshes GTFS and waits until
-`/health` is healthy. The saved unit starts Compose on boot.
+copies the current runtime files, clears the demo data volumes, refreshes GTFS and waits until
+`/health` is healthy. Runtime files are Compose, Caddy, the web build, host scripts,
+the newest local GTFS snapshot of each feed and the ETA bundle. Start keeps the Caddy
+certificate volumes and leaves only the newest complete GTFS zip of each feed.
+Start does not rebuild the images; a code change needs a new bake. The saved unit starts Compose on boot.
+Session files disappear with the VM. The saved image changes only after a new capture.
 
-`stop` deletes the VM recorded in `.state.json`. It does not use the panel power button.
+`stop` saves the Caddy certificate volumes locally, then deletes the VM recorded in
+`.state.json`. It does not use the panel power button.
 With `KEEP_PUBLIC_IP=true` the address remains and keeps billing at 200 ₽ / month.
 Set `KEEP_PUBLIC_IP=false` only when the next session may use a new address.
 
 If `start` or `stop` returns a confirmation hash, the token is not allowed to delete
 services without a code. Create a token with that permission and repeat Stop.
 A VM left in the panel continues to bill.
+
+If create returns `no_paid` and the account is not blocked, check the 24-hour create
+limit above before topping up. Three earlier creates that day, including deleted
+bake or session VMs, make the next create require a month of NL-80 on the balance.
 
 ## What the public host exposes
 

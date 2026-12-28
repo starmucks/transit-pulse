@@ -73,14 +73,17 @@ services:
       ConnectionStrings__redis: redis:6379,password=${REDIS_PASSWORD:-transitpulse-demo}
       Archive__RootDirectory: /data/archive
       # Dual still validates replay settings at startup. The public demo never starts replay.
-      Replay__From: 2026-11-04T14:00:00Z
-      Replay__To: 2026-11-04T15:00:00Z
+      # Quote the timestamps: Compose otherwise rewrites 2026-11-04T14:00:00Z into a
+      # DateTime string that Ingestor cannot bind to DateTimeOffset.
+      Replay__From: "2026-11-04T14:00:00Z"
+      Replay__To: "2026-11-04T15:00:00Z"
       Replay__Feeds__0: hsl
       Replay__Feeds__1: entur-sky-vm
       Replay__Feeds__2: mbta-vp
       Replay__Speed: 10
       Kafka__BootstrapServers: redpanda:9092
     mem_limit: 1g
+    restart: unless-stopped
     depends_on:
       redpanda:
         condition: service_healthy
