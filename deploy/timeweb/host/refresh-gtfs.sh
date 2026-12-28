@@ -50,3 +50,31 @@ fi
 if [[ "${failed}" -ne 0 ]]; then
   echo "A download failed, but the snapshots already on disk still cover today." >&2
 fi
+
+# Keep only the newest complete zip of each feed. Older copies stay unused and
+# would otherwise accumulate on a reused disk.
+for entry in "${feeds[@]}"; do
+  read -r feed _url <<< "${entry}"
+  dir="${root}/${feed}"
+  newest=""
+  shopt -s nullglob
+  for zip in "${dir}"/*.zip; do
+    sha="${zip}.sha256"
+    [[ -s "${sha}" ]] || continue
+    base=$(basename "${zip}" .zip)
+    [[ "${base}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{4}Z$ ]] || continue
+    if [[ -z "${newest}" || "${base}" > "${newest}" ]]; then
+      newest="${base}"
+    fi
+  done
+  [[ -n "${newest}" ]] || continue
+  for zip in "${dir}"/*.zip; do
+    base=$(basename "${zip}" .zip)
+    if [[ "${base}" != "${newest}" ]]; then
+      rm -f "${zip}" "${zip}.sha256"
+      echo "${feed}: removed old snapshot ${base}.zip"
+    fi
+  done
+  rm -f "${dir}/.download"
+  shopt -u nullglob
+done

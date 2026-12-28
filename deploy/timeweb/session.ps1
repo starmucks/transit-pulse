@@ -24,6 +24,7 @@ $here = $PSScriptRoot
 $repoRoot = (Resolve-Path (Join-Path $here "..\..")).Path
 $envFile = Join-Path $here ".env"
 $stateFile = Join-Path $here ".state.json"
+$caddyBackupDir = Join-Path $here "caddy-backup"
 $api = "https://api.timeweb.cloud"
 
 function Read-DotEnv([string]$Path) {
@@ -99,7 +100,10 @@ function Wait-ServerOn([int]$Id) {
         $ip = Get-ServerIpv4 $server
         Write-Host ("server {0} status={1} ip={2}" -f $Id, $server.status, $ip)
         if ($server.status -eq "on" -and $ip) { return $server }
-        if ($server.status -in @("blocked", "no_paid", "permanent_blocked")) {
+        if ($server.status -eq "no_paid") {
+            throw "Server $Id is no_paid. Timeweb allows three VM creates per day; the fourth needs a month of the tariff on the balance, even if earlier VMs were deleted. The limit resets after 24 hours."
+        }
+        if ($server.status -in @("blocked", "permanent_blocked")) {
             throw "Server $Id is $($server.status)."
         }
         Start-Sleep -Seconds 10
@@ -138,12 +142,48 @@ function Invoke-Remote([string]$Ip, [string]$RemoteCommand) {
     if ($LASTEXITCODE -ne 0) { throw "Remote command failed: $RemoteCommand" }
 }
 
-function Send-Payload([string]$Ip) {
+function Get-LatestCompleteGtfsFiles {
+    $files = @()
+    foreach ($feed in @("hsl", "entur-sky", "mbta")) {
+        $dir = Join-Path $repoRoot "deploy\demo\data\gtfs\$feed"
+        if (-not (Test-Path -LiteralPath $dir)) {
+            throw "Missing $dir. Prepare live GTFS first."
+        }
+        $newest = $null
+        $newestStamp = [datetime]::MinValue
+        foreach ($zip in Get-ChildItem -LiteralPath $dir -Filter "*.zip") {
+            $sha = "$($zip.FullName).sha256"
+            if (-not (Test-Path -LiteralPath $sha) -or ((Get-Item -LiteralPath $sha).Length -eq 0)) {
+                continue
+            }
+            $stamp = [datetime]::MinValue
+            if (-not [datetime]::TryParseExact(
+                    $zip.BaseName,
+                    "yyyy-MM-dd'T'HHmm'Z'",
+                    [cultureinfo]::InvariantCulture,
+                    [globalization.DateTimeStyles]::None,
+                    [ref]$stamp)) {
+                continue
+            }
+            if ($null -eq $newest -or $stamp -gt $newestStamp) {
+                $newest = $zip
+                $newestStamp = $stamp
+            }
+        }
+        if ($null -eq $newest) {
+            throw "No complete GTFS snapshot under $dir. Prepare live GTFS first."
+        }
+        $files += "deploy/demo/data/gtfs/$feed/$($newest.Name)"
+        $files += "deploy/demo/data/gtfs/$feed/$($newest.Name).sha256"
+    }
+    return $files
+}
+
+function Send-Payload([string]$Ip, [switch]$IncludeBuildContext) {
     $user = if ($script:Cfg["SSH_USER"]) { $script:Cfg["SSH_USER"] } else { "root" }
     $sshArgs = Get-SshArgs $Ip
     $bundle = Join-Path $repoRoot "artifacts\eta-city-experiment\onnx-v2-entur60"
     $required = @(
-        (Join-Path $repoRoot "deploy\demo\data\gtfs"),
         (Join-Path $repoRoot "deploy\demo\web-dist\index.html"),
         (Join-Path $bundle "model.onnx"),
         (Join-Path $bundle "onnx-manifest.json"),
@@ -155,18 +195,34 @@ function Send-Payload([string]$Ip) {
             throw "Missing $path. Prepare live GTFS, the web build and the ETA bundle first."
         }
     }
+    $gtfsFiles = @(Get-LatestCompleteGtfsFiles)
 
     Invoke-Remote $Ip "mkdir -p /opt/transitpulse/artifacts/eta-city-experiment/onnx-v2-entur60 /opt/transitpulse/deploy/demo"
     $tar = Join-Path $env:TEMP "transitpulse-demo-payload.tar"
     if (Test-Path -LiteralPath $tar) { Remove-Item -LiteralPath $tar -Force }
     Push-Location $repoRoot
     try {
-        & tar -cf $tar `
-            --exclude "deploy/demo/.env" `
-            --exclude "deploy/demo/data/archive" `
-            src deploy/demo deploy/timeweb/host `
-            Directory.Build.props Directory.Packages.props global.json TransitPulse.slnx
+        $tarArgs = @(
+            "-cf", $tar,
+            "--exclude", "deploy/demo/.env",
+            "--exclude", "deploy/demo/data",
+            "--exclude", "**/bin",
+            "--exclude", "**/obj"
+        )
+        if ($IncludeBuildContext) {
+            $tarArgs += @(
+                "src",
+                "Directory.Build.props",
+                "Directory.Packages.props",
+                "global.json",
+                "TransitPulse.slnx"
+            )
+        }
+        $tarArgs += @("deploy/demo", "deploy/timeweb/host")
+        & tar @tarArgs
         if ($LASTEXITCODE -ne 0) { throw "tar failed." }
+        & tar -rf $tar @gtfsFiles
+        if ($LASTEXITCODE -ne 0) { throw "tar of the current GTFS snapshots failed." }
     }
     finally {
         Pop-Location
@@ -182,6 +238,44 @@ function Send-Payload([string]$Ip) {
         & scp @scpArgs $local "${user}@${Ip}:/opt/transitpulse/artifacts/eta-city-experiment/onnx-v2-entur60/$name"
         if ($LASTEXITCODE -ne 0) { throw "scp of $name failed." }
     }
+}
+
+function Reset-DemoDataVolumes([string]$Ip) {
+    # Keep Caddy certificates. Wiping them forces a new Let's Encrypt issue on every start.
+    Invoke-Remote $Ip "cd /opt/transitpulse && docker compose -f deploy/demo/docker-compose.yml -f deploy/demo/docker-compose.public.yml --env-file deploy/demo/.env down && (docker volume rm -f transitpulse-demo_demo-postgres transitpulse-demo_demo-redis transitpulse-demo_demo-redpanda || true)"
+}
+
+function Save-CaddyVolumes([string]$Ip) {
+    # Stop deletes the VM. Keep a local copy so the next bake can reuse the certificate.
+    $user = if ($script:Cfg["SSH_USER"]) { $script:Cfg["SSH_USER"] } else { "root" }
+    New-Item -ItemType Directory -Force -Path $caddyBackupDir | Out-Null
+    Invoke-Remote $Ip "mkdir -p /tmp/caddy-backup && tar czf /tmp/caddy-backup/caddy-data.tgz -C /var/lib/docker/volumes/transitpulse-demo_caddy-data/_data . && tar czf /tmp/caddy-backup/caddy-config.tgz -C /var/lib/docker/volumes/transitpulse-demo_caddy-config/_data ."
+    $scpArgs = Get-SshArgs $Ip
+    foreach ($name in @("caddy-data.tgz", "caddy-config.tgz")) {
+        & scp @scpArgs "${user}@${Ip}:/tmp/caddy-backup/$name" (Join-Path $caddyBackupDir $name)
+        if ($LASTEXITCODE -ne 0) { throw "scp of $name failed." }
+    }
+    Write-Host "Saved Caddy certificate volumes to $caddyBackupDir"
+}
+
+function Restore-CaddyVolumes([string]$Ip) {
+    $dataArchive = Join-Path $caddyBackupDir "caddy-data.tgz"
+    $configArchive = Join-Path $caddyBackupDir "caddy-config.tgz"
+    if (-not (Test-Path -LiteralPath $dataArchive) -or -not (Test-Path -LiteralPath $configArchive)) {
+        Write-Host "No local Caddy certificate backup. A domain host will request a new certificate."
+        return
+    }
+
+    $user = if ($script:Cfg["SSH_USER"]) { $script:Cfg["SSH_USER"] } else { "root" }
+    $scpArgs = Get-SshArgs $Ip
+    Invoke-Remote $Ip "mkdir -p /tmp/caddy-backup"
+    foreach ($name in @("caddy-data.tgz", "caddy-config.tgz")) {
+        & scp @scpArgs (Join-Path $caddyBackupDir $name) "${user}@${Ip}:/tmp/caddy-backup/$name"
+        if ($LASTEXITCODE -ne 0) { throw "scp of $name failed." }
+    }
+    # Restore before Caddy starts. An empty volume would make Let's Encrypt issue again.
+    Invoke-Remote $Ip "docker volume create transitpulse-demo_caddy-data >/dev/null && docker volume create transitpulse-demo_caddy-config >/dev/null && tar xzf /tmp/caddy-backup/caddy-data.tgz -C /var/lib/docker/volumes/transitpulse-demo_caddy-data/_data && tar xzf /tmp/caddy-backup/caddy-config.tgz -C /var/lib/docker/volumes/transitpulse-demo_caddy-config/_data && rm -rf /tmp/caddy-backup"
+    Write-Host "Restored Caddy certificate volumes from $caddyBackupDir"
 }
 
 function Remove-DemoServer([int]$Id) {
@@ -322,12 +416,13 @@ switch ($Command) {
         $ready = Wait-ServerOn ([int]$server.id)
         $ip = Get-ServerIpv4 $ready
         Wait-Ssh $ip
-        Send-Payload $ip
+        Send-Payload $ip -IncludeBuildContext
         Invoke-Remote $ip "chmod +x /opt/transitpulse/deploy/timeweb/host/*.sh"
         Invoke-Remote $ip "bash /opt/transitpulse/deploy/timeweb/host/install.sh"
         $publicHost = if ($script:Cfg["PUBLIC_HOST"]) { $script:Cfg["PUBLIC_HOST"] } else { ":80" }
         Invoke-Remote $ip "bash /opt/transitpulse/deploy/timeweb/host/write-env.sh '$publicHost'"
         Invoke-Remote $ip "cd /opt/transitpulse && docker compose -f deploy/demo/docker-compose.yml -f deploy/demo/docker-compose.public.yml --env-file deploy/demo/.env build"
+        Restore-CaddyVolumes $ip
         Invoke-Remote $ip "systemctl enable --now transitpulse-demo.service"
         $url = Get-PublicUrl $ip
         $health = if ($url.StartsWith("https://")) { "$url/health" } else { "http://$ip/health" }
@@ -349,6 +444,10 @@ switch ($Command) {
         $ip = Get-ServerIpv4 $server
         if ($ip) {
             try { Invoke-Remote $ip "systemctl stop transitpulse-demo.service" } catch { Write-Host $_ }
+            # Build cache is unused at runtime and would otherwise stay in the saved image.
+            Invoke-Remote $ip "docker builder prune -af"
+            Reset-DemoDataVolumes $ip
+            Save-CaddyVolumes $ip
         }
 
         $image = Invoke-Timeweb POST "/api/v1/images" @{
@@ -386,13 +485,14 @@ switch ($Command) {
         $ready = Wait-ServerOn ([int]$server.id)
         $ip = Get-ServerIpv4 $ready
         Wait-Ssh $ip
-        # The saved image may predate this payload. Copy the current stack, then start clean volumes.
+        # The saved image may predate this payload. Copy the current runtime files, then start clean data volumes.
         Send-Payload $ip
         Invoke-Remote $ip "chmod +x /opt/transitpulse/deploy/timeweb/host/*.sh"
         Invoke-Remote $ip "command -v python3 >/dev/null || (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3)"
         $publicHost = if ($script:Cfg["PUBLIC_HOST"]) { $script:Cfg["PUBLIC_HOST"] } else { ":80" }
         Invoke-Remote $ip "sed -i 's/^PUBLIC_HOST=.*/PUBLIC_HOST=$publicHost/' /opt/transitpulse/deploy/demo/.env"
-        Invoke-Remote $ip "cd /opt/transitpulse && docker compose -f deploy/demo/docker-compose.yml -f deploy/demo/docker-compose.public.yml --env-file deploy/demo/.env down -v"
+        Invoke-Remote $ip "docker builder prune -af"
+        Reset-DemoDataVolumes $ip
         Invoke-Remote $ip "systemctl restart transitpulse-demo.service"
         $url = Get-PublicUrl $ip
         $health = if ($url.StartsWith("https://")) { "$url/health" } else { "http://$ip/health" }
@@ -405,6 +505,7 @@ switch ($Command) {
         if (-not $state) { throw "No local session state. Refusing to guess which server to delete." }
         $server = Get-Server ([int]$state.serverId)
         $ip = Get-ServerIpv4 $server
+        if ($ip) { Save-CaddyVolumes $ip }
         $floatingIds = @()
         foreach ($network in @($server.networks)) {
             foreach ($address in @($network.ips)) {
